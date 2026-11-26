@@ -7,7 +7,7 @@ const ROOMS = ['r7', 'r3', 'r6'];
 const SPACES = {
   bath:   { name: 'Bathrooms', rooms: ROOMS },
   kitchen: { name: 'Kitchen', rooms: ['k1', 'k2'], kit: true, first: 'DRB-8024-001' },
-  living: { name: 'Living room', rooms: ['l2'], floorOnly: true, first: 'DRB-6012-003' },
+  living: { name: 'Living room', rooms: ['l3'], floorOnly: true, first: 'DRB-6012-003' },
   out:    { name: 'Terrace and parking', rooms: ['t1', 'p1', 'b1', 'p2'], floorOnly: true, first: 'DRB-5050-001+DRB-5050-002' },
   sets:   { name: 'Wall-tile sets', rooms: [], sets: true },
 };
@@ -230,7 +230,8 @@ function setFrame(dx, op){ fx.dx = dx; fx.op = op; placeFrame(); }
 let whole = false;
 function fitOf(room){
   const st = $('stage'), a = st.clientWidth / room.j.W, b = st.clientHeight / room.j.H;
-  return whole && room.j.wide ? Math.min(a, b) : Math.max(a, b);
+  const tall = room.j.H > room.j.W && st.clientWidth > st.clientHeight;      // v3.86: an upright room on a laptop is shown whole (filled, it is a strip of floor)
+  return (whole && room.j.wide) || tall ? Math.min(a, b) : Math.max(a, b);
 }
 /* ---------- looking round: turning the camera where it stands ----------
    A camera that only turns (does not move) sees the same scene, so the photo is redrawn exactly by one projective map:
@@ -447,7 +448,7 @@ const BAYS = [
 ];
 // the other two spaces show floors only: [the floor on show, room]. Terrace and parking take turns; the 600 x 600 matt pairs sit on the terrace.
 const FLOORS = {
-  living: ['DRB-6012-003', 'DRB-6012-012', 'DRB-8016-018', 'DRB-8016-013', 'DRB-6012-026', 'DRB-6012-016', 'DRB-8016-005', 'DRB-6012-053', 'DRB-8016-012', 'DRB-6012-013', 'DRB-6012-037', 'DRB-8016-014'].map(c => [c, 'l2']),
+  living: ['DRB-6012-003', 'DRB-6012-012', 'DRB-8016-018', 'DRB-8016-013', 'DRB-6012-026', 'DRB-6012-016', 'DRB-8016-005', 'DRB-6012-053', 'DRB-8016-012', 'DRB-6012-013', 'DRB-6012-037', 'DRB-8016-014'].map(c => [c, 'l3']),
   out: [['DRB-5050-001+DRB-5050-002', 't1'], ['DRB-5050-013+DRB-5050-014', 'p1'], ['DRB-6060-027', 'p2'], ['DRB-6060-038', 't1'], ['DRB-5050-009+DRB-5050-010', 'p1'], ['DRB-6060-034', 'b1'],
         ['DRB-6060-001', 't1'], ['DRB-5050-011+DRB-5050-012', 'p1'], ['DRB-6060-028', 'p2'], ['DRB-6060-016+DRB-6060-017', 't1'], ['DRB-6060-023', 'p1'], ['DRB-6060-022-D', 'b1']],
   pattern: [['DRB-6060-027', 'p2'], ['DRB-6060-022', 'b1'], ['DRB-6060-029', 'p2'], ['DRB-6060-034', 'b1'], ['DRB-6060-031', 'p2'], ['DRB-6060-025', 'b1'],
@@ -854,7 +855,7 @@ async function startOne(){
   if (d && isPat(d) && fitsIn('out', d)){ fstate.out = d.code; for (const id of roomsFor(d, 'out')) L.push({ ...roomOf(id), sp: 'out' }); }      // a patterned floor tile: the balcony and the patio
   if (d && !decor(d)){
     if (!d.pair && fits(d, 'floor') && fits(d, 'wall')){ for (const [k] of SLOTS) state[k] = d.code; for (const c of cards) L.push({ ...c, sp: 'bath' }); }     // a bathroom only when the tile suits floor and walls: nothing else is shown beside it
-    if (fitsIn('living', d)){ fstate.living = d.code; L.push({ ...roomOf('l2'), sp: 'living' }); }
+    if (fitsIn('living', d)){ fstate.living = d.code; L.push({ ...roomOf('l3'), sp: 'living' }); }
     if (fitsIn('out', d)){ fstate.out = d.code; for (const id of roomsFor(d, 'out')) L.push({ ...roomOf(id), sp: 'out' }); }
     if (isSlab(d)){ const f = floorFor(d); if (f){ kstate.slab = d.code; kstate.floor = f.code; for (const id of SPACES.kitchen.rooms) L.push({ ...roomOf(id), sp: 'kitchen' }); } }      // a slab: on the island of both kitchens, over a floor that sets it off
   }
@@ -875,10 +876,10 @@ function pickRoom(code){
   if (d && d.half) d = designs.find(x => x.pair && x.pair.includes(d.code) && x.size[0] === 500) || d;
   if (!d) return null;
   if (isPat(d) && fitsIn('out', d)){ fstate.out = d.code; return { c: roomOf(roomsFor(d, 'out')[0]), sp: 'out' }; }      // a patterned floor tile: the balcony, in Terrace and parking
-  if (Q.get('space') === 'living' && fitsIn('living', d)){ fstate.living = d.code; return { c: roomOf('l2'), sp: 'living' }; }      // v3.85: ?space=living opens a design straight in the living room (test link, for checking the wide room)
+  if (Q.get('space') === 'living' && fitsIn('living', d)){ fstate.living = d.code; return { c: roomOf('l3'), sp: 'living' }; }      // v3.85: ?space=living opens a design straight in the living room (test link, for checking the wide room)
   if (decor(d)){ const p = fits(d, 'feature') && plainFor(d); if (!p) return null; state.floor = state.wall = p.code; state.feature = d.code; return { c: cards[0], sp: 'bath' }; }
   if (!d.pair && fits(d, 'floor') && fits(d, 'wall')){ for (const [k] of SLOTS) state[k] = d.code; return { c: cards[0], sp: 'bath' }; }
-  if (fitsIn('living', d)){ fstate.living = d.code; return { c: roomOf('l2'), sp: 'living' }; }
+  if (fitsIn('living', d)){ fstate.living = d.code; return { c: roomOf('l3'), sp: 'living' }; }
   if (fitsIn('out', d)){ fstate.out = d.code; return { c: roomOf(roomsFor(d, 'out')[0]), sp: 'out' }; }
   if (isSlab(d)){ const f = floorFor(d); if (!f) return null; kstate.slab = d.code; kstate.floor = f.code; return { c: roomOf('k1'), sp: 'kitchen' }; }
   return null;

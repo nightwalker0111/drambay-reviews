@@ -105,7 +105,7 @@ export class Hall {
   }
   _loadBay(b){
     if (b.loading) return; b.loading = true;
-    b.design.faces.slice(0, 6).forEach((n, i) => this._face(b, n).then(im => { if (im){ b.faces[i] = im; b.dirty = true; this.need = true; } }));
+    b.design.faces.slice(0, b.design.patch ? 1 : 6).forEach((n, i) => this._face(b, n).then(im => { if (im){ b.faces[i] = im; b.dirty = true; this.need = true; } }));
     this.queue = this.queue.then(async () => {
       while (this.paused || !this.on) await new Promise(r => setTimeout(r, 120));
       if (!this.bays.includes(b)) return;                       // the designs were changed meanwhile
@@ -137,7 +137,7 @@ export class Hall {
     x.fillText(b.name, lx + 30, ly + 77);
     x.fillStyle = MUTED; x.textAlign = 'right'; x.font = `500 27px "Hanken Grotesk", system-ui, sans-serif`; x.fillText(b.meta, lx + lw - 30, ly + 75);
     // tile panel: real faces, long side across, with joints
-    const [px, py, pw, ph] = PAN, J = 2.2, nf = d.faces.slice(0, 6).length, big = Math.max(...d.size), small = Math.min(...d.size);
+    const [px, py, pw, ph] = PAN, J = 2.2, nf = d.faces.slice(0, d.patch ? 1 : 6).length, big = Math.max(...d.size), small = Math.min(...d.size);
     x.fillStyle = `rgb(${b.joint.join(',')})`; x.fillRect(px, py, pw, ph);
     const put = (im, cx, cy, tw, th, turn) => {
       if (!im){ x.fillStyle = b.fill || '#D9D2C7'; x.fillRect(cx, cy, tw, th); return; }
@@ -146,7 +146,13 @@ export class Hall {
       else { if (turn) x.rotate(Math.PI); x.drawImage(im, -tw / 2, -th / 2, tw, th); }
       x.restore();
     };
-    if (big >= 2400){
+    if (d.set){
+      // v3.83: a wall-tile set [light, highlighter, dark], laid the way it goes on the wall: walls horizontal, dark rows at the bottom, one highlighter strip, light above
+      const k = pw / (3 * big), cw = big * k, chh = small * k, cols = Math.ceil(pw / cw - .01), rows = Math.ceil(ph / chh - .01);
+      x.save(); x.beginPath(); x.rect(px, py, pw, ph); x.clip();
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) put(b.faces[r === 0 ? 2 : r === 2 ? 1 : 0], px + c * cw + J / 2, py + ph - (r + 1) * chh + J / 2, cw - J, chh - J, (r + c) % 2 === 1);
+      x.restore();
+    } else if (big >= 2400){
       // a slab: one seamless face, laid at the photo's own shape (the photo is a narrow strip of the slab: never stretched to the slab's width), every second strip mirrored so no line shows
       const im = b.faces[0];
       if (!im){ x.fillStyle = b.fill || '#D9D2C7'; x.fillRect(px, py, pw, ph); }

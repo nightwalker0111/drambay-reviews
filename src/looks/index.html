@@ -7,11 +7,14 @@
 addEventListener('error', function (e) { try { if (!(e instanceof ErrorEvent) || window.__looksOK || sessionStorage.getItem('drb-retry')) return; sessionStorage.setItem('drb-retry', '1'); setTimeout(function () { location.reload(); }, 400); } catch (x) {} }, true);
 </script>
 <script>/* opened straight into the display hall or a room: cover the page with the loading screen until the hall is drawn, so the choose page never flashes */
-(function () { try { if (!/[?&](walk|pick|tile|dealer|open)=/.test(location.search)) return; var r = document.documentElement; r.classList.add('boot');
-  setTimeout(function () { r.classList.remove('boot'); }, 10000);      /* never stuck: an older saved script does not know the loading screen, so it goes by itself after 10 s */
+/* v3.75 (Bhavya 20-11: "there should not be a page in between"): every address opens on the hall now, the plain one too (home-screen app, search results).
+   The choose-your-tiles page shows only with ?choose=1 (showroom iPad). */
+(function () { try { if (/[?&]choose=/.test(location.search)) return; var r = document.documentElement; r.classList.add('boot');
+  var t0 = Date.now(); setTimeout(function safety() { if (!r.classList.contains('boot')) return; if (window.__looks && Date.now() - t0 < 30000) { setTimeout(safety, 1000); return; } r.classList.remove('boot'); }, 10000);
+       /* never stuck: an older saved script does not know the loading screen; it goes after 10 s, or 30 s at most while the tool is still starting */
 } catch (x) {} })();
 </script>
-<title>Try Your Tiles | Drambay Rooms Studio</title>
+<title>Rooms Studio | Drambay</title>
 <meta name="description" content="Choose your tiles and see them laid across a whole room.">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#F5F2EC">
@@ -19,7 +22,8 @@ addEventListener('error', function (e) { try { if (!(e instanceof ErrorEvent) ||
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Try Tiles">
+<meta name="apple-mobile-web-app-title" content="Drambay">
+<meta name="application-name" content="Drambay">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Hanken+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
@@ -84,10 +88,15 @@ header.top h1 { font: 400 26px/1.1 var(--display); margin: 0; letter-spacing: -.
 .nav { position: absolute; top: 50%; margin-top: -28px; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; }
 .nav.prev { left: calc(16px + env(safe-area-inset-left)); } .nav.next { right: calc(16px + env(safe-area-inset-right)); }
 .bar { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom)); width: min(1040px, calc(100% - 28px));
-  background: rgba(245,242,236,.94); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-radius: 20px; padding: 8px 14px 8px 8px;
+  background: rgba(245,242,236,.5); -webkit-backdrop-filter: blur(18px) saturate(1.15); backdrop-filter: blur(18px) saturate(1.15); border-radius: 20px; padding: 8px 14px 8px 8px;
   display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 26px; }
 .bar .slot { min-height: 52px; padding: 6px 10px 6px 6px; gap: 10px; }
 .bar .slot .sw { width: 40px; height: 40px; }
+.bar .slot { background: rgba(255,255,255,.62); } .bar .round { background: rgba(255,255,255,.6); }      /* v3.75 (Bhavya 20-11): the bottom bar a bit see-through */
+.viewer .vtop .where { display: none; }      /* v3.75 (Bhavya 20-11): no room-name label ("Rooftop terrace 1 / 2") anywhere */
+.viewer .zb { margin-left: auto; }
+.hsave { width: 44px; padding: 0; justify-content: center; font-size: 12px; } .hsave.busy { width: auto; padding: 0 14px; } .hall.one .hsave { display: none; }
+.app .hall.home #hclose { display: none; }      /* opened from the home screen: the hall is the whole app, nothing to close back to */
 .round { width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--stone); background: var(--white); display: grid; place-items: center; padding: 0; }
 .acts { display: flex; gap: 10px; align-items: center; }
 .act { border: 0; border-radius: 999px; padding: 12px 20px; font-weight: 600; font-size: 15px; background: var(--ink); color: #fff; white-space: nowrap; min-height: 48px; }
@@ -117,10 +126,15 @@ header.top h1 { font: 400 26px/1.1 var(--display); margin: 0; letter-spacing: -.
 .note button { border: 0; background: none; padding: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; font-size: inherit; }
 /* picker */
 .vlogo { display: none; }
-.viewer.one .vlogo { display: flex; align-items: center; height: 44px; padding: 0 18px; border-radius: 999px; background: rgba(22,25,26,.78); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
-.vlogo img { height: 26px; width: auto; display: block; }
+.viewer.one .vlogo { display: flex; align-items: center; height: 44px; margin-right: auto; }      /* v3.75 (Bhavya 20-11): the master logo on its own, no plate behind it */
+.vlogo img { height: 28px; width: auto; display: block; filter: drop-shadow(0 1px 2px rgba(0,0,0,.45)) drop-shadow(0 0 10px rgba(0,0,0,.28)); }
 .viewer.one #vshuffle, .viewer.one #swap { display: none; }
 .viewer.one .picks .slot { grid-column: span 2; }
+/* v3.83 (Bhavya 24-11): a wall-tile set shows as it was approved: one card, "Design <number>", and nothing to swap or shuffle */
+.viewer.st #vshuffle, .viewer.st #swap { display: none; }
+.viewer.st .picks .slot.set { grid-column: 1 / -1; justify-self: start; max-width: 100%; }
+.viewer.st .bar .slot.set { flex-direction: row; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; } .viewer.st .bar .slot.set .sw { width: 44px; height: 44px; }
+.viewer.st .slot.set small { white-space: normal; } .viewer.st .slot.set b { font-family: var(--display); font-weight: 400; font-size: 18px; }
 .hall.home:not(.exit) #hclose, .hall.one #hshuffle, .hall.one #hspace svg { display: none; } .hall.one #hspace { cursor: default; margin-right: auto; }
 @media (max-width: 520px){ .viewer.one .vtop { flex-wrap: wrap; } .viewer.one .vlogo { margin-right: auto; } .viewer.one .where { order: 5; margin-right: 0; } }
 .zb { display: flex; gap: 8px; align-items: center; }
@@ -174,7 +188,9 @@ header.top h1 { font: 400 26px/1.1 var(--display); margin: 0; letter-spacing: -.
   .bar { grid-template-columns: auto minmax(0, 1fr); row-gap: 8px; column-gap: 12px; padding: 8px; }
   .bar .picks { grid-column: 1 / -1; gap: 6px; }
   .bar .slot { gap: 5px; padding: 6px 8px 7px; min-height: 0; }
-  .bar .slot .sw { width: 100%; height: 22px; border-radius: 6px; }
+  .bar .slot .sw { width: 40px; height: 40px; border-radius: 8px; }      /* v3.75 (Bhavya 20-11): a square of the face, never a thin strip */
+  .bar .slot.pairc .sw { width: 64px; }
+  .viewer.one .bar .slot { flex-direction: row; align-items: center; gap: 10px; padding: 6px 12px 6px 6px; } .viewer.one .bar .slot .sw { width: 44px; height: 44px; }
   .bar .slot b { font-size: 13px; } .bar .slot small { font-size: 11px; white-space: nowrap; }
   .acts { justify-self: end; }
   .nav { width: 44px; height: 44px; margin-top: -60px; }
@@ -220,6 +236,7 @@ html.boot, html.boot body { overflow: hidden; background: #111314; }
   <div class="vtop chrome">
     <span class="vlogo"><img data-asset="logo-white.svg" alt="Drambay Tiles &amp; Sanitary Ware"></span>
     <span class="where glass"><b id="vname" style="font-weight:400"></b><i id="vcount"></i></span>
+    <button class="vbtn glass zb" id="wholeb" type="button" hidden aria-label="See the whole room in one picture"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Whole room</span></button>
     <button class="vbtn glass zb" id="zoomb" type="button" aria-label="See the tile close up"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.6-4.6M10.5 8v5M8 10.5h5"/></svg><span>Tile close-up</span></button>
     <button class="vbtn x glass" id="close" type="button" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
   </div>
@@ -240,6 +257,7 @@ html.boot, html.boot body { overflow: hidden; background: #111314; }
   <div class="vtop">
     <button class="where glass" id="hspace" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="hmenu"><b id="hsname" style="font-weight:400">Bathrooms</b><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg><i id="hcount"></i></button>
     <button class="vbtn glass hsh" id="hshuffle" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h3.5c5 0 6 10 11 10H21"/><path d="M3 17h3.5c1.6 0 2.8-1 3.9-2.4M13.6 9.4C14.7 8 15.9 7 17.5 7H21"/><path d="M18 4l3 3-3 3M18 14l3 3-3 3"/></svg><span>Surprise me</span></button>
+    <button class="vbtn glass hsave" id="hsave" type="button" aria-label="Save for offline" title="Save for offline"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg></button>
     <button class="vbtn x glass" id="hclose" type="button" aria-label="Close the display hall"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
   </div>
   <div class="hmenu glass" id="hmenu" role="menu" aria-label="Choose a space" hidden></div>

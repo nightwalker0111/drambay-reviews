@@ -20,9 +20,11 @@ uniform int uPset[${MAXP}], uPsw[${MAXP}];
 uniform sampler2DArray uT0, uT1, uT2;
 uniform vec2 uTsz[3]; uniform int uTn[3]; uniform float uTj[3]; uniform vec3 uTg[3];
 uniform vec4 uTfin[3]; uniform vec2 uTlh[3];
+uniform int uTlay[3]; uniform vec4 uPatch[3]; uniform int uNpatch;   // v3.77 patterned floors: lay (1 book-match, 3 fixed, 4 random half-turn, 5 random quarter-turn; +8 = patches of the design in a plain field, the field = its last face) and the room's patch cells
 uniform sampler2D uMaps, uLight, uObj, uBase;
 uniform float uRef, uShoulder, uTime, uPx;
 uniform vec4 uWin; uniform vec4 uSway;
+uniform vec4 uTree[2];   // live (v3.76, Bhavya 20-11 "a bit of the tree swiveling"): boxes round trees and plants in the room photo itself; foot of the box = where they are rooted
 
 vec3 rayAt(vec2 px){ return uF + (px.x-uCam.y)/uCam.x*uR - (px.y-uCam.z)/uCam.x*uU; }
 vec2 planeUV(int k, vec2 px, out float t){
@@ -71,10 +73,17 @@ vec3 tileAlbedo(int s, int k, vec2 uv, vec2 dx, vec2 dy){
   int idx = n<=1 ? 0 : (n==2 ? (ci+cj) : (ci + 2*cj));
   idx = ((idx % n) + n) % n;
   // seamless: every second piece is mirrored, so the face carries on across the meeting line with no step
-  vec2 flip = sm ? mod(c, 2.) : vec2(step(.5, hsh));
+  int lay = uTlay[s], lo = lay & 7;
+  if ((lay & 8) != 0){      // a patterned tile laid as patches in a plain field (Bhavya 20-11: patch, 2 to 3 plain rows, patch, plain rows, small patch)
+    bool inP = uNpatch == 0;
+    for (int i = 0; i < 3; i++) if (i < uNpatch){ vec4 R = uPatch[i]; if (c.x >= R.x && c.x <= R.y && c.y >= R.z && c.y <= R.w) inP = true; }
+    idx = inP ? 0 : n - 1; if (!inP) lo = 0;
+  }
+  vec2 flip = sm || lo == 1 ? mod(c, 2.) : lo == 3 || lo == 5 ? vec2(0.) : vec2(step(.5, hsh));
   vec2 q = mix(st, 1.-st, flip); vec2 sg = mix(vec2(1.), vec2(-1.), flip);
   vec2 gx = dx/tw*sg, gy = dy/tw*sg;
-  if (n <= 1 && !sm){   // one face only: each tile takes a slightly different crop of it, so the same vein does not repeat tile after tile
+  if (lo == 5){ int r = int(floor(hsh*4.)); for (int i = 0; i < 3; i++) if (i < r){ q = vec2(1. - q.y, q.x); gx = vec2(-gx.y, gx.x); gy = vec2(-gy.y, gy.x); } }   // a quarter turn, as the tile is laid at random
+  if (n <= 1 && !sm && lo == 0 && (lay & 8) == 0){   // one face only: each tile takes a slightly different crop of it, so the same vein does not repeat tile after tile
     const float jit = .12; vec2 off = vec2(h21(c + 31.7), h21(c*1.9 + 77.1))*jit;
     q = off + q*(1. - jit); gx *= 1. - jit; gy *= 1. - jit;
   }
@@ -85,9 +94,27 @@ vec3 tileAlbedo(int s, int k, vec2 uv, vec2 dx, vec2 dy){
   vec3 gr = uTg[s] * (1. + (h21(vec2(c.x*.37, c.y*.61) + 5.) - .5)*.09);
   return mix(a, gr, g);
 }
+// live: leaves in the photo sway a little. Only leafy pixels move (green, or much darker than the sunlit wall and sky behind them), so the background stays put.
+float leafy(vec3 c){ float l = dot(c, vec3(.2126,.7152,.0722)); return max(smoothstep(-.012, .03, c.g - c.r) * smoothstep(.015, .07, c.g - c.b), smoothstep(.36, .2, l)); }
+vec3 baseAt(vec2 uv){
+  vec3 c0 = texture(uBase, uv).rgb; vec2 px = uv*uRes;
+  for (int i = 0; i < 2; i++){
+    vec4 B = uTree[i];
+    if (B.z > B.x && px.x > B.x && px.x < B.z && px.y > B.y && px.y < B.w){
+      float hgt = (B.w - px.y)/(B.w - B.y);
+      float edge = smoothstep(0.,.1,(px.x-B.x)/(B.z-B.x)) * smoothstep(0.,.1,(B.z-px.x)/(B.z-B.x)) * smoothstep(0., .08, 1. - hgt);
+      float gust = .65 + .35*sin(uTime*.23 + float(i)*2.1);
+      vec2 d = vec2(sin(uTime*1.05 + px.y*.021 + px.x*.006) * 2.6 * gust + sin(uTime*2.3 + px.x*.05 + px.y*.04) * .7,
+                    sin(uTime*1.7 + px.x*.03) * .6) * edge * pow(hgt, 1.4);
+      vec3 c1 = texture(uBase, uv + d/uRes).rgb;
+      return mix(c0, c1, max(leafy(c0), leafy(c1)));
+    }
+  }
+  return c0;
+}
 void main(){
   vec2 px = vUV*uRes;
-  vec3 col = texture(uBase, vUV).rgb;
+  vec3 col = baseAt(vUV);
   int id = planeId(px);
   if (id > 0 && id <= uNP){
     int k = id-1; int s = uPset[k];
@@ -113,10 +140,11 @@ void main(){
 }`;
 
 const FS_B = COMMON + `
-uniform sampler2D uA; uniform float uTopY; uniform float uLods; uniform float uFar;
-uniform int uPcut[${MAXP}];   // stand-ins for things on the floor: 1 = counts only where the object's own cut-out is (table), 2 = soft-edged face (sofa)
+uniform sampler2D uA; uniform float uTopY; uniform float uLods; uniform float uFar; uniform float uGlare;   // v3.85: 0 = off; a room by a big bright window holds its mirrored highlights down (Bhavya 26-11: calm the window glare)
+uniform int uPcut[${MAXP}];   // stand-ins for things on the floor: 1 = counts only where the object's own cut-out is (table), 2 = soft-edged face (sofa), 3 = both
 uniform float uPcap[${MAXP}];   // a stand-in whose upper part the camera cannot see (an island's body under its top): a mirror image reaching above this height keeps showing the band just below it
 uniform vec4 uWater; uniform vec2 uWater2; uniform float uGrain;
+uniform vec4 uLeaf; uniform vec2 uLeaf2;   // live: a leaf or two drifting down. uLeaf = canopy x0, y0, x1, ground y; uLeaf2 = leaf length (px), how many (0..2)
 uniform sampler2D uDepth; uniform vec3 uPar;   // tilt: xy = shift, z = zoom margin (0 = off)
 vec3 srcA(vec2 uv, float lod){ return textureLod(uA, vec2(uv.x, 1.-uv.y), lod).rgb; }
 vec2 toPx(vec3 Q, out float z){ z = dot(Q,uF); return vec2(uCam.y + uCam.x*dot(Q,uR)/max(z,1.), uCam.z - uCam.x*dot(Q,uU)/max(z,1.)) / uRes; }
@@ -145,7 +173,9 @@ vec3 trace(vec3 Pw, vec3 Rd, int skip, float lod){
       // stand-in for something standing on the floor (table, sofa face): laid softly over whatever is behind it, never a hard box
       if (tt >= s2.x) continue;
       float a = smoothstep(0., 90., uPext[i].w - v);
-      if (uPcut[i] == 1){ float zc; vec2 sc = toPx(Pw + Rd*tt, zc); if (zc < 50.) continue; a = smoothstep(.2, .8, objA(sc, 5.)); }
+      if (uPcut[i] == 1 || uPcut[i] == 3){ float zc; vec2 sc = toPx(Pw + Rd*tt, zc); if (zc < 50.) continue; float b = smoothstep(.2, .8, objA(sc, 5.));
+        if (uPcut[i] == 3) b *= smoothstep(0., 160., uPext[i].w - v) * smoothstep(0., 90., u - uPext[i].x) * smoothstep(0., 90., uPext[i].y - u);      // v3.85: mask-gated AND soft on every side (the wide living room's table)
+        a = b; }
       else a *= smoothstep(0., 70., u - uPext[i].x) * smoothstep(0., 70., uPext[i].y - u);
       if (a < .004) continue;
       if (tt < s1.x){ s2 = s1; s1 = vec2(tt, a); } else s2 = vec2(tt, a);
@@ -184,6 +214,7 @@ void main(){
       if ((uPsw[k]&2)==0) Rd = normalize(Rd + (uPeu[k]*a1 + uPev[k]*a2) * uTlh[s].x * 1.6);   // tile-to-tile tilt: not on one seamless slab
       float lod = uTfin[s].w + uLods;
       vec3 rf = .6*trace(Pw, Rd, k, lod) + .4*trace(Pw, Rd, k, lod + 1.7);
+      if (uGlare > 0.){ float lm = max(rf.r, max(rf.g, rf.b)); if (lm > .35) rf *= (.35 + (lm - .35)*(1. - uGlare)) / lm; }
       float cosv = clamp(dot(-Dn, N), 0., 1.);
       float F = min(uTfin[s].x + uTfin[s].y*pow(1.-cosv, 2.5), uTfin[s].z) * (1.-g);
       vec3 r = col*(1.-F) + rf*F + max(rf - .5, 0.)*uTlh[s].y*(1.-g);
@@ -207,6 +238,24 @@ void main(){
     }
     float md = length((px - vec2(uWater.x, y1)) / vec2(uWater.z*3.2, uWater.z*.9));
     col += vec3(.8,.85,.9) * exp(-md*md*2.) * (.035 + .012*sin(uTime*3.1 + px.x*.05)) * uWater.w;
+  }
+  // live: now and then one leaf (two at most) falls from the canopy, turning as it drifts, and fades just before the ground
+  if (uLeaf2.y > 0.){
+    for (int i = 0; i < 2; i++){
+      if (float(i) >= uLeaf2.y) break;
+      float P = 11. + float(i)*5.5, tt = uTime + float(i)*6.7, cyc = floor(tt/P), ph = fract(tt/P)/.62;
+      if (ph >= 1.) continue;
+      float r1 = h21(vec2(cyc, 2.+float(i))), r2 = h21(vec2(cyc, 9.+float(i)));
+      vec2 c = vec2(mix(uLeaf.x, uLeaf.z, r1), mix(uLeaf.y, uLeaf.w, ph));
+      c.x += sin(ph*7.5 + r2*6.) * uLeaf2.x*2.8 + ph*uLeaf2.x*(r2 - .3)*4.;
+      float ang = sin(ph*9. + r1*5.)*1.3 + r2*3.;
+      vec2 q = px - c; q = vec2(cos(ang)*q.x + sin(ang)*q.y, -sin(ang)*q.x + cos(ang)*q.y);
+      float L = uLeaf2.x * (.55 + .45*abs(cos(ph*9. + r1*5.)));      // seen edge-on while it turns
+      float e = length(q / vec2(L, uLeaf2.x*.36));
+      float a = smoothstep(1., .6, e) * smoothstep(0., .06, ph) * smoothstep(1., .85, ph) * .92;
+      vec3 lc = mix(vec3(.055,.065,.03), vec3(.12,.11,.05), r2);
+      col = mix(col, lc * (.8 + .4*smoothstep(-1., 1., q.y/uLeaf2.x)), a);
+    }
   }
   vec3 outc = sRGB(clamp(col, 0., 1.));
   outc += (h21(gl_FragCoord.xy + fract(uTime)*37.) - .5) * uGrain;
@@ -373,7 +422,8 @@ export class Engine {
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       if (this.aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, this.aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(this.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
       const fin = finishOf(design);
-      return { tex, n: bmps.length, long, short, joint: long >= 1200 ? 2 : 3, grout: groutFor(avg), avg, fin, design, slab: [long*cw, long*ratio*ch] };   // slab = the real size of what the face picture shows (mm), for a seamless lay
+      const LAY = { book: 1, fixed: 3, rot180: 4, rot90: 5 }, lay = (LAY[design.lay] || 0) | (design.patch ? 8 : 0);
+      return { tex, n: bmps.length, long, short, joint: long >= 1200 ? 2 : 3, grout: design.grout || groutFor(avg), avg, fin, design, lay, slab: [long*cw, long*ratio*ch] };   // slab = the real size of what the face picture shows (mm), for a seamless lay
     })();
     this.sets.set(key, pr);
     pr.catch(() => this.sets.delete(key));
@@ -434,6 +484,8 @@ export class Engine {
       gl.uniform2fv(u.uPoff, fl(poff)); gl.uniform1iv(u.uPset, new Int32Array(pset)); gl.uniform1iv(u.uPsw, new Int32Array(psw));
       gl.uniform2fv(u.uTsz, fl(S.map((T, i) => seam[i] ? T.slab : [T.long, T.short])));   // a seamless slab keeps its picture's own shape: a narrow face picture is never stretched to the slab's width
       if (u.uTn) gl.uniform1iv(u.uTn, new Int32Array(S.map(T => T.n)));
+      if (u.uTlay) gl.uniform1iv(u.uTlay, new Int32Array(S.map(T => T.lay | 0)));
+      if (u.uPatch){ const pc = (S[0].lay & 8) && j.patch ? (j.patch[S[0].long] || []).slice(0, 3) : []; gl.uniform4fv(u.uPatch, fl([0, 1, 2].map(i => pc[i] || [0, 0, 0, 0]))); gl.uniform1i(u.uNpatch, pc.length); }
       gl.uniform1fv(u.uTj, new Float32Array(S.map(T => T.joint)));
       if (u.uTg) gl.uniform3fv(u.uTg, fl(S.map(T => T.grout.map(toLin))));
       if (u.uTfin) gl.uniform4fv(u.uTfin, fl(S.map(T => { const f = FIN[T.fin]; return [f.f0, f.fg, f.fmax, f.lod]; })));
@@ -441,6 +493,7 @@ export class Engine {
       gl.uniform1f(u.uRef, j.ref); gl.uniform1f(u.uShoulder, j.shoulder || .72); gl.uniform1f(u.uTime, on ? t : 0); gl.uniform1f(u.uPx, 1/scale);
       const wn = live.window; gl.uniform4f(u.uWin, wn ? wn[0] : 0, wn ? wn[1] : 0, wn ? wn[2] : 1, on && wn ? wn[3] : 0);
       const sy = live.sway; if (u.uSway) gl.uniform4f(u.uSway, ...(on && sy ? sy : [0, 0, 0, 0]));
+      if (u.uTree){ const tr = on && live.trees ? live.trees : []; gl.uniform4fv(u.uTree, fl([0, 1].map(i => tr[i] || [0, 0, 0, 0]))); }
       const bind = (unit, target, tex, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, tex); if (u[name]) gl.uniform1i(u[name], unit); };
       bind(0, gl.TEXTURE_2D, room.maps, 'uMaps'); bind(1, gl.TEXTURE_2D, room.light, 'uLight'); bind(2, gl.TEXTURE_2D, room.obj, 'uObj'); bind(3, gl.TEXTURE_2D, room.base, 'uBase');
       bind(4, gl.TEXTURE_2D_ARRAY, S[0].tex, 'uT0'); bind(5, gl.TEXTURE_2D_ARRAY, S[1].tex, 'uT1'); bind(6, gl.TEXTURE_2D_ARRAY, S[2].tex, 'uT2');
@@ -451,10 +504,11 @@ export class Engine {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, this.texA); gl.generateMipmap(gl.TEXTURE_2D);
     const u = common(this.pB); gl.uniform1i(u.uA, 7);
-    gl.uniform1f(u.uTopY, (j.top || 2900) - j.h); if (u.uFar) gl.uniform1f(u.uFar, j.far || .62);
+    gl.uniform1f(u.uTopY, (j.top || 2900) - j.h); if (u.uFar) gl.uniform1f(u.uFar, j.far || .62); if (u.uGlare) gl.uniform1f(u.uGlare, j.glare || 0);
     gl.uniform1f(u.uLods, Math.log2(Math.max(scale, .05)) * 1.0);
     const wt = live.water; gl.uniform4f(u.uWater, wt ? wt.head[0] : 0, wt ? wt.head[1] : 0, on && wt && opts.water !== false ? wt.r : 0, 1);
     gl.uniform2f(u.uWater2, wt ? wt.floor : 1, wt ? wt.spread : 0);
+    const lf = live.leaves; if (u.uLeaf){ gl.uniform4f(u.uLeaf, ...(lf ? lf.box : [0, 0, 1, 1])); gl.uniform2f(u.uLeaf2, lf ? lf.size : 1, on && lf ? (lf.n || 1) : 0); }
     gl.uniform1f(u.uGrain, opts.grain === undefined ? .012 : opts.grain);
     const par = room.depth && opts.par ? opts.par : null;
     gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, room.depth || room.maps); gl.uniform1i(u.uDepth, 8);

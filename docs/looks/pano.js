@@ -5,9 +5,9 @@
 import { Engine } from './engine.js';
 
 const FINP = {   // finish: f0, grazing gain, max, blur (mip levels); lip = tile-to-tile tilt, hb = highlight bloom
-  hg:    { f0: .07, fg: .5,  fmax: .34, lod: 1.7,  lip: .0012, hb: .12 },   // 07-12 Bhavya: never so glossy that the face is hard to read
+  hg:    { f0: .06, fg: .42, fmax: .3, lod: 1.6,  lip: .0012, hb: .12 },   // 07-12 Bhavya: never so glossy that the face is hard to read
   gloss: { f0: .045, fg: .36, fmax: .22, lod: 2.5, lip: .0022, hb: .06 },
-  matt:  { f0: .02, fg: .22, fmax: .08, lod: 4.5, lip: .004,  hb: 0 },   // Bhavya 24-11: matt still carries a 5-10 % soft sheen
+  matt:  { f0: 0,   fg: 0,   fmax: 0,   lod: 0,   lip: 0,     hb: 0 },   // Bhavya 07-12: matt takes sunlight but mirrors nothing, no props, no walls
 };
 const toLin = v => { v /= 255; return v <= .04045 ? v/12.92 : Math.pow((v+.055)/1.055, 2.4); };
 
@@ -33,6 +33,11 @@ vec2 eq(vec3 d){ return vec2(.5 - atan(d.y, d.x)/(2.*PI), .5 - asin(clamp(d.z, -
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 vec3 tone(vec3 x){ x *= exp2(uEV); x = x*(1. + x/(uWP*uWP))/(1. + x); return pow(clamp(x, 0., 1.), vec3(1./2.2)); }
 vec3 dec(vec3 e){ return e*e*uS; }
+// the tile itself is shown at its true colour: face x light, measured against the room's middle floor light, with only a soft roll-off near white.
+// (The room picture's own curve lifts dark tones, which made deep tiles look grey and flat: Bhavya 07-12.)
+vec3 sRGB(vec3 c){ return mix(c*12.92, 1.055*pow(max(c, vec3(1e-6)), vec3(1./2.4)) - .055, step(vec3(.0031308), c)); }
+vec3 tileTone(vec3 x){ float xl = dot(x, vec3(.2126, .7152, .0722)); x = max(mix(vec3(xl), x, 1.1), 0.);   // a touch of richness (CAL-13 allows a modest margin)
+  vec3 sr = sRGB(x/(uLmed*1.04)); const float kn = .82; return clamp(mix(sr, kn + (1. - kn)*tanh((sr - kn)/(1. - kn)), step(vec3(kn), sr)), 0., 1.); }
 float cellOf(vec2 uv, vec2 w, out vec2 c, out vec2 st){
   vec2 tw = uSw == 1 ? uTsz.yx : uTsz.xy; float j = uTj; vec2 cw = tw + j;
   c = floor(uv/cw); vec2 f = uv - c*cw; vec2 d = min(f, cw - f);
@@ -76,7 +81,7 @@ void main(){
       vec3 L = dec(texture(uLight, ul).rgb);
       // the floor reads as one evenly lit surface: sun patches and shadows stay, but pulled toward the room's middle light (Bhavya 07-12)
       float ll = max(dot(L, vec3(.2126, .7152, .0722)), 1e-4);
-      vec3 Le = mix(L, vec3(ll), .35) * pow(ll/uLmed, uEven - 1.);
+      vec3 Le = mix(L, vec3(ll), .6) * pow(ll/uLmed, uEven - 1.);   // the light's own warmth is mostly taken out, so a white tile stays white
       vec3 lin = a*Le;
       if (uTfin.z > 0.){
         float a1 = (h21(c + 11.3) - .5)*2., a2 = (h21(c*1.3 + 4.7) - .5)*2.;
@@ -90,7 +95,7 @@ void main(){
         float F = min(uTfin.x + uTfin.y*pow(1. - cosv, 2.5), uTfin.z) * (1. - g);
         lin = lin*(1. - F) + rf*F + max(rf - .5, 0.)*uTlh.y*(1. - g)*.5;
       }
-      col = clamp(col + m*(tone(lin) - tone(L*.8)), 0., 1.);
+      col = clamp(col + m*(tileTone(lin) - tone(L*.8)), 0., 1.);
     }
   }
   o = vec4(col, 1.);

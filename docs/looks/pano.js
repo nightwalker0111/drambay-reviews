@@ -5,8 +5,8 @@
 import { Engine } from './engine.js';
 
 const FINP = {   // finish: f0, grazing gain, max, blur (mip levels); lip = tile-to-tile tilt, hb = highlight bloom
-  hg:    { f0: .16, fg: .9,  fmax: .7,  lod: 1.2,  lip: .0012, hb: .5 },
-  gloss: { f0: .10, fg: .75, fmax: .5,  lod: 2.0, lip: .0022, hb: .3 },
+  hg:    { f0: .07, fg: .5,  fmax: .34, lod: 1.7,  lip: .0012, hb: .12 },   // 07-12 Bhavya: never so glossy that the face is hard to read
+  gloss: { f0: .045, fg: .36, fmax: .22, lod: 2.5, lip: .0022, hb: .06 },
   matt:  { f0: .02, fg: .22, fmax: .08, lod: 4.5, lip: .004,  hb: 0 },   // Bhavya 24-11: matt still carries a 5-10 % soft sheen
 };
 const toLin = v => { v /= 255; return v <= .04045 ? v/12.92 : Math.pow((v+.055)/1.055, 2.4); };
@@ -17,7 +17,7 @@ const FS = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2DArray;
 out vec4 o;
 uniform vec2 uRes; uniform float uYaw, uPitch, uFoc;
-uniform vec3 uCam; uniform vec4 uRoom; uniform float uEV, uS, uGlare, uWP;
+uniform vec3 uCam; uniform vec4 uRoom; uniform float uEV, uS, uGlare, uWP, uEven, uLmed;
 uniform sampler2D uBase, uMask, uLight, uRefl; uniform vec2 uReflSz, uBaseSz;
 uniform sampler2DArray uT0; uniform vec2 uTsz; uniform int uTn, uSw, uTlay; uniform float uTj; uniform vec3 uTg;
 uniform vec4 uTfin; uniform vec2 uTlh, uOff; uniform int uHas;
@@ -74,7 +74,10 @@ void main(){
       vec2 dx = dFdx(tuv), dy = dFdy(tuv);
       float g; vec2 c; vec3 a = tileAlbedo(tuv, dx, dy, g, c);
       vec3 L = dec(texture(uLight, ul).rgb);
-      vec3 lin = a*L;
+      // the floor reads as one evenly lit surface: sun patches and shadows stay, but pulled toward the room's middle light (Bhavya 07-12)
+      float ll = max(dot(L, vec3(.2126, .7152, .0722)), 1e-4);
+      vec3 Le = mix(L, vec3(ll), .35) * pow(ll/uLmed, uEven - 1.);
+      vec3 lin = a*Le;
       if (uTfin.z > 0.){
         float a1 = (h21(c + 11.3) - .5)*2., a2 = (h21(c*1.3 + 4.7) - .5)*2.;
         vec2 tilt = vec2(a1/(2.*PI), a2*2./PI) * uTlh.x * 3.2;
@@ -124,7 +127,8 @@ export class Pano {
   }
   async loadRoom(dir, at = (p) => p){
     const j = await (await fetch(at(dir + 'room.json'))).json();
-    const [base, mask, light, refl] = await Promise.all(['base.jpg', 'mask.png', 'light.jpg', 'refl.jpg'].map(f => bitmap(at(dir + f))));
+    const big = j.baseHD && this.eng.maxTex >= j.baseHD[1] && !(navigator.connection && navigator.connection.saveData);   // the sharp picture where the device can hold it
+    const [base, mask, light, refl] = await Promise.all([big ? j.baseHD[0] : 'base.jpg', 'mask.png', 'light.jpg', 'refl.jpg'].map(f => bitmap(at(dir + f))));
     const room = { j, base: this._tex(base, { mip: true, wrap: true }), mask: this._tex(mask, { mip: true, wrap: true }), light: this._tex(light, { wrap: true }),
       refl: this._tex(refl, { mip: true, wrap: true }), rsz: [refl.width, refl.height] };
     [base, mask, light, refl].forEach(b => b.close && b.close());
@@ -179,7 +183,7 @@ export class Pano {
     const foc = (w*.5) / Math.tan(this.hfov*(w >= h ? 1.25 : .85)*.5);   // across the width: about 90 deg on a laptop, 60 deg on an upright phone (the height then shows about 105 deg)
     gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uYaw, this.yaw); gl.uniform1f(u.uPitch, this.pitch); gl.uniform1f(u.uFoc, foc);
     gl.uniform3f(u.uCam, j.cam[0], j.cam[1], j.cam[2]); gl.uniform4f(u.uRoom, j.room[0], j.room[1], j.room[2], j.room[3]);
-    gl.uniform1f(u.uEV, j.ev); gl.uniform1f(u.uWP, j.wp || 8); gl.uniform1f(u.uS, j.S); gl.uniform1f(u.uGlare, j.glare || 0); gl.uniform2f(u.uReflSz, r.rsz[0], r.rsz[1]);
+    gl.uniform1f(u.uEV, j.ev); gl.uniform1f(u.uEven, j.even || 1); gl.uniform1f(u.uLmed, j.lmed || .3); gl.uniform1f(u.uWP, j.wp || 8); gl.uniform1f(u.uS, j.S); gl.uniform1f(u.uGlare, j.glare || 0); gl.uniform2f(u.uReflSz, r.rsz[0], r.rsz[1]);
     const bind = (unit, target, tex, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, tex); gl.uniform1i(u[name], unit); };
     bind(0, gl.TEXTURE_2D, r.base, 'uBase'); bind(1, gl.TEXTURE_2D, r.mask, 'uMask'); bind(2, gl.TEXTURE_2D, r.light, 'uLight'); bind(3, gl.TEXTURE_2D, r.refl, 'uRefl');
     gl.uniform1i(u.uHas, S ? 1 : 0);

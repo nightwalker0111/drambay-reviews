@@ -22,7 +22,21 @@ html, body { margin: 0; height: 100%; background: var(--night); color: #fff; fon
 .pill { pointer-events: auto; margin-left: auto; border: 1px solid rgba(255,255,255,.45); background: rgba(22,25,26,.35); color: #fff; border-radius: 999px; padding: 8px 14px; font: 500 13px var(--text); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .pill[aria-pressed="true"] { background: #fff; color: var(--ink); }
 .bottom { position: fixed; left: 0; right: 0; bottom: 0; padding: 26px 0 calc(env(safe-area-inset-bottom) + 12px); background: linear-gradient(rgba(22,25,26,0), rgba(22,25,26,.7) 40%); }
-.name { padding: 0 16px 10px; display: flex; align-items: baseline; gap: 10px; }
+.tools { display: flex; gap: 8px; align-items: center; overflow-x: auto; padding: 0 16px 10px; scrollbar-width: none; }
+.tools::-webkit-scrollbar { display: none; }
+.find { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 999px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.3); }
+.find svg { width: 15px; height: 15px; opacity: .85; }
+.find input { width: 70px; min-width: 0; -webkit-appearance: none; appearance: none; background: none; border: 0; outline: 0; color: #fff; font: 500 16px var(--text); }
+.find input::-webkit-search-cancel-button { display: none; }
+.find input::placeholder { color: rgba(255,255,255,.7); }
+.chip { flex: 0 0 auto; height: 36px; padding: 0 13px; border-radius: 999px; border: 1px solid rgba(255,255,255,.3); background: rgba(22,25,26,.35); color: #fff; font: 500 13px var(--text); white-space: nowrap; }
+.chip[aria-pressed="true"] { background: #fff; color: var(--ink); border-color: #fff; }
+.sep { flex: 0 0 1px; height: 20px; background: rgba(255,255,255,.3); }
+.none { padding: 18px 16px; font-size: 14px; opacity: .85; display: none; }
+.count { margin-left: auto; font-size: 12.5px; opacity: .75; white-space: nowrap; }
+.name { padding: 0 16px 10px; display: flex; align-items: flex-end; gap: 10px; }
+.name div { min-width: 0; }
+.name span { display: block; }
 .name b { font: 400 20px/1.15 var(--display); }
 .name span { font-size: 12.5px; opacity: .85; }
 .strip { display: flex; gap: 10px; overflow-x: auto; padding: 0 16px 4px; scroll-snap-type: x mandatory; scrollbar-width: none; }
@@ -39,7 +53,9 @@ html, body { margin: 0; height: 100%; background: var(--night); color: #fff; fon
 <div id="view"></div>
 <div class="top"><img src="d-logo.png" alt=""><div><b>Living room</b><small>Look all the way round</small></div><button class="pill" id="gyro" aria-pressed="false">Move phone</button></div>
 <div class="hint" id="hint">Drag to look round · pinch to zoom</div>
-<div class="bottom"><div class="name"><b id="nm"></b><span id="mt"></span></div><div class="strip" id="strip"></div></div>
+<div class="bottom"><div class="name"><div><b id="nm"></b><span id="mt"></span></div><span class="count" id="count"></span></div>
+<div class="tools" id="tools"><label class="find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="Search" autocomplete="off" enterkeyhint="search" aria-label="Search by design name"></label></div>
+<div class="strip" id="strip"></div><div class="none" id="none">No design matches. Clear a filter</div></div>
 <div class="load" id="load"><img src="d-logo.png" alt="Loading"></div>
 <script type="module">
 import { Pano } from './pano.js';
@@ -53,7 +69,7 @@ const DEALER = Q.get('dealer');   // a stockist's link: only the designs that st
 const living = designs.filter(d => (DEALER ? (d.dealers || []).includes(DEALER) : d.site !== false) && d.app === 'A' && d.faces && d.faces.length && MH[d.faces[0]] && !decor(d) && (sizeOf(d) === '600 x 1200' || sizeOf(d) === '800 x 1600'));
 const FIN = { polished: 'Polished', mirror: 'High gloss', matt: 'Matt' };
 const pano = window.pano = new Pano($('view'));
-const room = Q.get('room') || 'p360a';
+const room = Q.get('room') || 'p360b';
 let cur = null;
 async function pick(d){
   cur = d; [...$('strip').children].forEach(b => b.setAttribute('aria-current', b.dataset.c === d.code));
@@ -61,7 +77,28 @@ async function pick(d){
   await pano.setDesign(d, (n) => face(n, 1536));
   history.replaceState(null, '', `?pick=${d.code}${DEALER ? '&dealer=' + DEALER : ''}${Q.get('room') ? '&room=' + room : ''}`);
 }
-living.forEach(d => { const b = document.createElement('button'); b.dataset.c = d.code; b.title = d.name; b.style.backgroundImage = `url("${face(d.faces[0], 160)}")`; b.onclick = () => pick(d); $('strip').appendChild(b); });
+living.forEach(d => { const b = document.createElement('button'); b.dataset.c = d.code; b.title = d.name; b.setAttribute('aria-label', d.name); b.style.backgroundImage = `url("${face(d.faces[0], 160)}")`; b.onclick = () => pick(d); $('strip').appendChild(b); });
+// filters: size, finish, and a search by name or code. Only the choices this list really has are offered.
+const finOf = (d) => d.finish === 'mirror' ? 'High gloss' : d.finish === 'polished' ? 'Glossy' : 'Matt';
+const F = { size: '', fin: '', q: '' };
+const sizes = [...new Set(living.map(sizeOf))].sort(), fins = ['Glossy', 'High gloss', 'Matt'].filter(f => living.some(d => finOf(d) === f));
+const chip = (label, key, val) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = label; b.setAttribute('aria-pressed', 'false');
+  b.onclick = () => { F[key] = F[key] === val ? '' : val; apply(); }; b.dataset.k = key; b.dataset.v = val; $('tools').appendChild(b); };
+const sep = () => { const i = document.createElement('i'); i.className = 'sep'; $('tools').appendChild(i); };
+if (sizes.length > 1){ sizes.forEach(z => chip(z, 'size', z)); sep(); }
+if (fins.length > 1) fins.forEach(f => chip(f, 'fin', f));
+function apply(){
+  const q = F.q.trim().toLowerCase(); let n = 0;
+  [...$('strip').children].forEach((b, i) => { const d = living[i];
+    const ok = (!F.size || sizeOf(d) === F.size) && (!F.fin || finOf(d) === F.fin) && (!q || d.name.toLowerCase().includes(q) || d.code.toLowerCase().includes(q));
+    b.hidden = !ok; b.style.display = ok ? '' : 'none'; if (ok) n++; });
+  [...$('tools').querySelectorAll('.chip')].forEach(b => b.setAttribute('aria-pressed', F[b.dataset.k] === b.dataset.v));
+  $('count').textContent = n === living.length ? `${n} designs` : `${n} of ${living.length}`;
+  $('none').style.display = n ? 'none' : 'block'; $('strip').style.display = n ? '' : 'none'; $('strip').scrollLeft = 0;
+}
+$('q').addEventListener('input', (e) => { F.q = e.target.value; apply(); });
+$('q').addEventListener('keydown', (e) => { if (e.key === 'Enter'){ const b = [...$('strip').children].find(x => !x.hidden); if (b) b.click(); e.target.blur(); } });
+apply();
 const first = living.find(d => d.code === Q.get('pick')) || living[0];
 await Promise.all([pano.loadRoom(`rooms/${room}/`), pick(first)]);
 $('strip').querySelector('[aria-current="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });

@@ -1,0 +1,197 @@
+/* Drambay 360 room (v28 test link, 07-12-2026).
+   A room is a full 360 x 180 render of a modelled room (equirect). The floor is laid live with the real tile face:
+   face x the room's own light on that spot, plus the room's mirror image softened by the tile's finish.
+   The viewer turns all the way round; drag, pinch, or move the phone. */
+import { Engine } from './engine.js';
+
+const FINP = {   // finish: f0, grazing gain, max, blur (mip levels); lip = tile-to-tile tilt, hb = highlight bloom
+  hg:    { f0: .16, fg: .9,  fmax: .7,  lod: 1.2,  lip: .0012, hb: .5 },
+  gloss: { f0: .10, fg: .75, fmax: .5,  lod: 2.0, lip: .0022, hb: .3 },
+  matt:  { f0: .02, fg: .22, fmax: .08, lod: 4.5, lip: .004,  hb: 0 },   // Bhavya 24-11: matt still carries a 5-10 % soft sheen
+};
+const toLin = v => { v /= 255; return v <= .04045 ? v/12.92 : Math.pow((v+.055)/1.055, 2.4); };
+
+const VS = `#version 300 es
+in vec2 p; void main(){ gl_Position = vec4(p,0.,1.); }`;
+const FS = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2DArray;
+out vec4 o;
+uniform vec2 uRes; uniform float uYaw, uPitch, uFoc;
+uniform vec3 uCam; uniform vec4 uRoom; uniform float uEV, uS, uGlare, uWP;
+uniform sampler2D uBase, uMask, uLight, uRefl; uniform vec2 uReflSz, uBaseSz;
+uniform sampler2DArray uT0; uniform vec2 uTsz; uniform int uTn, uSw, uTlay; uniform float uTj; uniform vec3 uTg;
+uniform vec4 uTfin; uniform vec2 uTlh, uOff; uniform int uHas;
+const float PI = 3.14159265;
+vec3 dirAt(vec2 px){
+  vec3 c = vec3((px.x - uRes.x*.5)/uFoc, -(px.y - uRes.y*.5)/uFoc, 1.);
+  float cp = cos(uPitch), sp = sin(uPitch);
+  vec3 f = vec3(c.x, c.y*cp + c.z*sp, -c.y*sp + c.z*cp);
+  vec3 F = vec3(cos(uYaw), sin(uYaw), 0.), R = vec3(sin(uYaw), -cos(uYaw), 0.);
+  return normalize(F*f.z + R*f.x + vec3(0., 0., f.y));
+}
+vec2 eq(vec3 d){ return vec2(.5 - atan(d.y, d.x)/(2.*PI), .5 - asin(clamp(d.z, -1., 1.))/PI); }
+float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+vec3 tone(vec3 x){ x *= exp2(uEV); x = x*(1. + x/(uWP*uWP))/(1. + x); return pow(clamp(x, 0., 1.), vec3(1./2.2)); }
+vec3 dec(vec3 e){ return e*e*uS; }
+float cellOf(vec2 uv, vec2 w, out vec2 c, out vec2 st){
+  vec2 tw = uSw == 1 ? uTsz.yx : uTsz.xy; float j = uTj; vec2 cw = tw + j;
+  c = floor(uv/cw); vec2 f = uv - c*cw; vec2 d = min(f, cw - f);
+  vec2 ww = max(w, vec2(1e-3));
+  vec2 cov = clamp((min(d + ww*.5, vec2(j*.5)) - max(d - ww*.5, vec2(-j*.5))) / ww, 0., 1.);
+  st = clamp((f - j*.5)/tw, 0., 1.);
+  return 1. - (1. - cov.x)*(1. - cov.y);
+}
+vec3 tileAlbedo(vec2 uv, vec2 dx, vec2 dy, out float g, out vec2 c){
+  vec2 st; g = cellOf(uv, abs(dx) + abs(dy), c, st);
+  bool sw = uSw == 1; vec2 tw = sw ? uTsz.yx : uTsz.xy;
+  int n = uTn; float hsh = h21(c + 17.);
+  int ci = int(c.x), cj = int(c.y);
+  int idx = n <= 1 ? 0 : (n == 2 ? (ci + cj) : (ci + 2*cj)); idx = ((idx % n) + n) % n;
+  int lo = uTlay & 7;
+  vec2 flip = lo == 1 ? mod(c, 2.) : (lo == 3 || lo == 5) ? vec2(0.) : vec2(step(.5, hsh));
+  vec2 q = mix(st, 1. - st, flip); vec2 sg = mix(vec2(1.), vec2(-1.), flip);
+  vec2 gx = dx/tw*sg, gy = dy/tw*sg;
+  if (lo == 5){ int r = int(floor(hsh*4.)); for (int i = 0; i < 3; i++) if (i < r){ q = vec2(1. - q.y, q.x); gx = vec2(-gx.y, gx.x); gy = vec2(-gy.y, gy.x); } }
+  if (n <= 1 && lo == 0){ const float jit = .12; vec2 off = vec2(h21(c + 31.7), h21(c*1.9 + 77.1))*jit; q = off + q*(1. - jit); gx *= 1. - jit; gy *= 1. - jit; }
+  if (sw){ q = q.yx; gx = gx.yx; gy = gy.yx; }
+  vec3 a = textureGrad(uT0, vec3(q, float(idx)), gx, gy).rgb;
+  a *= 1. + (h21(c*1.7 + 9.1) - .5)*.03;
+  vec3 gr = uTg * (1. + (h21(vec2(c.x*.37, c.y*.61) + 5.) - .5)*.09);
+  return mix(a, gr, g);
+}
+void main(){
+  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  vec3 d = dirAt(px);
+  vec2 uv = eq(d);
+  vec2 gx = dFdx(uv), gy = dFdy(uv); gx.x -= round(gx.x); gy.x -= round(gy.x);
+  vec3 col = textureGrad(uBase, uv, gx, gy).rgb;
+  if (uHas == 1 && d.z < -.002){
+    vec2 ul = vec2(uv.x, (uv.y - .5)*2.); vec2 lgx = vec2(gx.x, gx.y*2.), lgy = vec2(gy.x, gy.y*2.);
+    float m = textureGrad(uMask, ul, lgx, lgy).r;
+    if (m > .002){
+      float t = uCam.z / -d.z; vec2 P = uCam.xy + d.xy*t;
+      vec2 tuv = P - uRoom.xz + uOff;
+      vec2 dx = dFdx(tuv), dy = dFdy(tuv);
+      float g; vec2 c; vec3 a = tileAlbedo(tuv, dx, dy, g, c);
+      vec3 L = dec(texture(uLight, ul).rgb);
+      vec3 lin = a*L;
+      if (uTfin.z > 0.){
+        float a1 = (h21(c + 11.3) - .5)*2., a2 = (h21(c*1.3 + 4.7) - .5)*2.;
+        vec2 tilt = vec2(a1/(2.*PI), a2*2./PI) * uTlh.x * 3.2;
+        vec2 ur = ul + vec2(tilt.x, tilt.y*2.);
+        float k1 = exp2(uTfin.w), k2 = exp2(uTfin.w + 1.7);
+        vec3 rf = .6*dec(textureGrad(uRefl, ur, lgx*k1 + vec2(k1/uReflSz.x, 0.), lgy*k1 + vec2(0., k1/uReflSz.y)).rgb)
+                + .4*dec(textureGrad(uRefl, ur, lgx*k2 + vec2(k2/uReflSz.x, 0.), lgy*k2 + vec2(0., k2/uReflSz.y)).rgb);
+        if (uGlare > 0.){ float lm = max(rf.r, max(rf.g, rf.b)); float kn = .35*uS/8.; if (lm > kn) rf *= (kn + (lm - kn)*(1. - uGlare)) / lm; }
+        float cosv = clamp(-d.z, 0., 1.);
+        float F = min(uTfin.x + uTfin.y*pow(1. - cosv, 2.5), uTfin.z) * (1. - g);
+        lin = lin*(1. - F) + rf*F + max(rf - .5, 0.)*uTlh.y*(1. - g)*.5;
+      }
+      col = clamp(col + m*(tone(lin) - tone(L*.8)), 0., 1.);
+    }
+  }
+  o = vec4(col, 1.);
+}`;
+
+async function bitmap(url){
+  const r = await fetch(url, { mode: 'cors' }); if (!r.ok) throw new Error(url + ' ' + r.status);
+  const b = await r.blob();
+  try { return await createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); } catch (e) { return await createImageBitmap(b); }
+}
+
+export class Pano {
+  constructor(host, opts = {}){
+    this.eng = opts.engine || new Engine(); const gl = this.gl = this.eng.gl;
+    this.canvas = this.eng.canvas; host.appendChild(this.canvas);
+    this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block';
+    this.prog = this.eng._prog(VS, FS);
+    this.yaw = 0; this.pitch = -.45; this.hfov = 1.25; this.vy = 0; this.vp = 0;
+    this.room = null; this.set = null; this.dirty = true; this.auto = opts.auto !== false; this.t0 = performance.now();
+    this._input(); this._resize(); new ResizeObserver(() => this._resize()).observe(host); this.host = host;
+    const loop = () => { this._frame(); requestAnimationFrame(loop); }; requestAnimationFrame(loop);
+  }
+  _tex(bmp, { mip = false, wrap = false, fmt } = {}){
+    const gl = this.gl, t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, fmt || gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+    if (mip) gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (mip && this.eng.aniso) gl.texParameterf(gl.TEXTURE_2D, this.eng.aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+    return t;
+  }
+  async loadRoom(dir, at = (p) => p){
+    const j = await (await fetch(at(dir + 'room.json'))).json();
+    const [base, mask, light, refl] = await Promise.all(['base.jpg', 'mask.png', 'light.jpg', 'refl.jpg'].map(f => bitmap(at(dir + f))));
+    const room = { j, base: this._tex(base, { mip: true, wrap: true }), mask: this._tex(mask, { mip: true, wrap: true }), light: this._tex(light, { wrap: true }),
+      refl: this._tex(refl, { mip: true, wrap: true }), rsz: [refl.width, refl.height] };
+    [base, mask, light, refl].forEach(b => b.close && b.close());
+    this.room = room;
+    if (this.firstRoom !== false){ this.yaw = (j.yaw || 0)*Math.PI/180; this.pitch = (j.pitch || -25)*Math.PI/180; this.firstRoom = false; }
+    this.dirty = true; return room;
+  }
+  async setDesign(design, urlOf){ this.set = await this.eng.loadSet(design, urlOf); this.dirty = true; return this.set; }
+  _resize(){
+    const r = this.host ? this.host.getBoundingClientRect() : this.canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(2, Math.round(r.width*dpr)), h = Math.max(2, Math.round(r.height*dpr));
+    if (this.canvas.width !== w || this.canvas.height !== h){ this.canvas.width = w; this.canvas.height = h; this.dirty = true; }
+  }
+  _input(){
+    const c = this.canvas, pts = new Map(); let last = 0, pinch = 0, f0 = 0;
+    const stop = () => { this.auto = false; };
+    c.addEventListener('pointerdown', (e) => { c.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); stop(); this.vy = this.vp = 0; last = performance.now();
+      if (pts.size === 2){ const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0]-b[0], a[1]-b[1]); f0 = this.hfov; } });
+    c.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId)) return; const p = pts.get(e.pointerId); const dx = e.clientX - p[0], dy = e.clientY - p[1]; pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pts.size === 2){ const [a, b] = [...pts.values()]; const d = Math.hypot(a[0]-b[0], a[1]-b[1]); if (pinch > 0) this.hfov = Math.min(1.9, Math.max(.6, f0*pinch/d)); this.dirty = true; return; }
+      const k = (this.hfov / this.canvas.clientWidth) * 1.0, now = performance.now(), dt = Math.max(1, now - last); last = now;
+      this.yaw += dx*k; this.pitch += dy*k; this.vy = dx*k/dt; this.vp = dy*k/dt; this._clamp(); this.dirty = true;
+    });
+    const up = (e) => { pts.delete(e.pointerId); if (performance.now() - last > 80) this.vy = this.vp = 0; pinch = 0; };
+    c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+    c.addEventListener('wheel', (e) => { e.preventDefault(); stop(); this.hfov = Math.min(1.9, Math.max(.6, this.hfov*Math.exp(e.deltaY*.001))); this.dirty = true; }, { passive: false });
+  }
+  gyro(on){
+    if (!on){ if (this._go) window.removeEventListener('deviceorientation', this._go); this._go = null; return; }
+    let ref = null;
+    this._go = (e) => { if (e.alpha == null) return; this.auto = false;
+      const a = e.alpha*Math.PI/180, b = e.beta*Math.PI/180;
+      if (!ref) ref = { a, y: this.yaw };
+      let da = a - ref.a; da = Math.atan2(Math.sin(da), Math.cos(da));
+      this.yaw = ref.y + da; this.pitch = b - Math.PI/2; this._clamp(); this.dirty = true; };
+    window.addEventListener('deviceorientation', this._go);
+  }
+  _clamp(){ this.pitch = Math.max(-1.45, Math.min(.75, this.pitch)); }
+  _frame(){
+    const now = performance.now(), dt = Math.min(50, now - (this._t || now)); this._t = now;
+    if (this.auto && this.room && this.set && now - this.t0 > 900){ this.yaw += dt*.00009; this.dirty = true; }   // a slow look round until the first touch
+    if (Math.abs(this.vy) + Math.abs(this.vp) > 1e-5){ this.yaw += this.vy*dt; this.pitch += this.vp*dt; const k = Math.pow(.94, dt/16); this.vy *= k; this.vp *= k; this._clamp(); this.dirty = true; }
+    if (!this.dirty || !this.room) return; this.dirty = false; this.draw();
+  }
+  draw(){
+    const gl = this.gl, P = this.prog, u = P.u, r = this.room, j = r.j, S = this.set;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.useProgram(P); gl.bindVertexArray(this.eng.vao);
+    const w = this.canvas.width, h = this.canvas.height;
+    const foc = (w*.5) / Math.tan(this.hfov*(w >= h ? 1.25 : .85)*.5);   // across the width: about 90 deg on a laptop, 60 deg on an upright phone (the height then shows about 105 deg)
+    gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uYaw, this.yaw); gl.uniform1f(u.uPitch, this.pitch); gl.uniform1f(u.uFoc, foc);
+    gl.uniform3f(u.uCam, j.cam[0], j.cam[1], j.cam[2]); gl.uniform4f(u.uRoom, j.room[0], j.room[1], j.room[2], j.room[3]);
+    gl.uniform1f(u.uEV, j.ev); gl.uniform1f(u.uWP, j.wp || 8); gl.uniform1f(u.uS, j.S); gl.uniform1f(u.uGlare, j.glare || 0); gl.uniform2f(u.uReflSz, r.rsz[0], r.rsz[1]);
+    const bind = (unit, target, tex, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, tex); gl.uniform1i(u[name], unit); };
+    bind(0, gl.TEXTURE_2D, r.base, 'uBase'); bind(1, gl.TEXTURE_2D, r.mask, 'uMask'); bind(2, gl.TEXTURE_2D, r.light, 'uLight'); bind(3, gl.TEXTURE_2D, r.refl, 'uRefl');
+    gl.uniform1i(u.uHas, S ? 1 : 0);
+    if (!this.dummy){ this.dummy = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.dummy); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, 1, 1, 1); }
+    bind(4, gl.TEXTURE_2D_ARRAY, S ? S.tex : this.dummy, 'uT0');
+    if (S){
+      const sw = j.long === 'x' ? 0 : 1; const tw = sw ? S.short : S.long, th = sw ? S.long : S.short;
+      const off = [Engine.startOff(j.room[1] - j.room[0], tw, S.joint), Engine.startOff(j.room[3] - j.room[2], th, S.joint)];
+      gl.uniform2f(u.uTsz, S.long, S.short); gl.uniform1i(u.uTn, S.n); gl.uniform1i(u.uSw, sw); gl.uniform1i(u.uTlay, (S.lay | 0) & 7);
+      gl.uniform1f(u.uTj, S.joint); gl.uniform3f(u.uTg, ...S.grout.map(toLin)); gl.uniform2f(u.uOff, off[0], off[1]);
+      const f = FINP[S.fin] || FINP.matt; gl.uniform4f(u.uTfin, f.f0, f.fg, f.fmax, f.lod); gl.uniform2f(u.uTlh, f.lip, f.hb);
+    }
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+}

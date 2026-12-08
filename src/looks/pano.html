@@ -66,7 +66,7 @@ body.bare .top * , body.bare .bottom * { pointer-events: none; }
 </head>
 <body>
 <div id="view"></div>
-<div class="top"><button class="back" id="back" aria-label="Back to the display"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><img src="d-logo.png" alt=""><div><b id="ttl">Living room</b><small>Look all the way round<a id="cred" href="credits.html" target="_blank" rel="noopener" style="display:none;pointer-events:auto;color:inherit;margin-left:8px;text-decoration:underline;text-underline-offset:2px">Credits</a></small></div><button class="pill" id="gyro" aria-pressed="false">Move phone</button></div>
+<div class="top"><button class="back" id="back" aria-label="Back to the display"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><img src="d-logo.png" alt=""><div><b id="ttl">Living room</b></div><button class="pill" id="gyro" aria-pressed="false">Move phone</button></div>
 <div class="hint" id="hint">Drag to look round · tap for a clear view</div>
 <div class="bottom"><div class="name"><div><b id="nm"></b><span id="mt"></span></div><span class="count" id="count"></span><button class="ask" id="ask" aria-label="Ask about these tiles on WhatsApp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.8a8.400 8.400 0 0 1-12.300 7.400L3.500 20.500l1.300-4.500A8.400 8.400 0 1 1 20.500 11.800z"/></svg>Ask</button></div>
 <div class="tools slots" id="slots" style="display:none"></div>
@@ -162,7 +162,6 @@ $('ask').onclick = () => {
   const t = `Hi Drambay, I liked this ${BATH ? 'bathroom' : 'living room floor'} in the 360 display.\n${SLOTS.map(([k, n]) => (BATH ? (n === 'Highlighter' ? 'Highlighter wall' : n) + ': ' : '') + line(state[k])).join('\n')}\nPlease share details.`;
   window.open(`https://wa.me/919501034545?text=${encodeURIComponent(t)}`, '_blank', 'noopener');
 };
-if (pano.room.j.credits) $('cred').style.display = 'inline';
 if (Q.get('yaw')){ pano.yaw = +Q.get('yaw')*Math.PI/180; pano.pitch = +(Q.get('pitch') || -15)*Math.PI/180; pano.auto = false; pano.dirty = true; }
 $('strip').querySelector('[aria-current="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 if (EMBED){ await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); parent.postMessage('p360-ready', location.origin); } else { $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 600); }

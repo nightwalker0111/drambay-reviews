@@ -211,10 +211,10 @@ void main(){
         }
       } else if (uWg[s] > 0.){
         // a glossy wall: the room's own soft reflection, as the render saw it on a polished coat. It breaks a little at every joint.
-        float k1 = exp2(uTfin[s].w + 1.4);
+        float k1 = exp2(uTfin[s].w - .2);
         vec2 jt = (vec2(h21(c + 11.3), h21(c*1.3 + 4.7)) - .5) * uTlh[s].x * .5;
         vec3 wr = dec(textureGrad(uWrefl, uv + jt, gx*k1 + vec2(k1/uWreflSz.x, 0.), gy*k1 + vec2(0., k1/uWreflSz.y)).rgb);
-        if (uGlare > 0.){ float lm = max(wr.r, max(wr.g, wr.b)); float kn = .35*uS/8.; if (lm > kn) wr *= (kn + (lm - kn)*(1. - uGlare)) / lm; }
+        if (uGlare > 0.){ float lm = max(wr.r, max(wr.g, wr.b)); float kn = .6*uS/8.; if (lm > kn) wr *= (kn + (lm - kn)*(1. - uGlare*.6)) / lm; }
         lin += wr * uWg[s] * (1. - g);
       }
       col = clamp(col + m*(tileTone(lin, lmed) - tone(L*.8)), 0., 1.);
@@ -380,10 +380,10 @@ export class Pano {
       const wl = (i) => { const x = i === feat ? S[2] : S[1]; return so(i < 2 ? Y : X, x.long, x.joint); };   // wall tiles lie long side across, every wall centred on itself
       gl.uniform2f(u.uOffF, so(X, tw, fl.joint), so(Y, th, fl.joint)); gl.uniform4f(u.uOffW, wl(0), wl(1), wl(2), wl(3));
       gl.uniform1i(u.uSwF, sw); gl.uniform1i(u.uFeat, feat);
-      const fp = S.map(x => FINP[x.fin] || FINP.matt), WG = { hg: .5, gloss: .32, matt: 0 };
+      const fp = S.map(x => FINP[x.fin] || FINP.matt), WG = { hg: 1.15, gloss: .9, matt: 0 };
       gl.uniform2fv(u.uTsz, S.flatMap(x => [x.long, x.short])); gl.uniform1iv(u.uTn, S.map(x => x.n)); gl.uniform1iv(u.uTlay, S.map(x => (x.lay | 0) & 7));
       gl.uniform1fv(u.uTj, S.map(x => x.joint)); gl.uniform3fv(u.uTg, S.flatMap(x => groutOf(x).map(toLin))); gl.uniform3fv(u.uTavg, S.flatMap(x => (x.avg || x.grout).map(toLin)));
-      gl.uniform4fv(u.uTfin, fp.flatMap(f => [f.f0, f.fg, f.fmax, f.lod])); gl.uniform2fv(u.uTlh, fp.flatMap(f => [f.lip, f.hb])); gl.uniform1fv(u.uWg, S.map(x => WG[x.fin] || 0));
+      const fgn = j.fgain || 1; gl.uniform4fv(u.uTfin, fp.flatMap(f => [f.f0*fgn, f.fg*fgn, f.fmax*fgn, f.lod - (fgn > 1 ? .5 : 0)]));   /* fgain: a room may ask for a stronger floor shine (bathroom, Bhavya 08-12) */ gl.uniform2fv(u.uTlh, fp.flatMap(f => [f.lip, f.hb])); gl.uniform1fv(u.uWg, S.map(x => WG[x.fin] || 0));
     }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }

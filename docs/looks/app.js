@@ -348,7 +348,7 @@ function open360(url){
   let f = $('p360'); if (f) f.remove();
   f = document.createElement('iframe'); f.id = 'p360'; f.title = '360 room'; f.allow = 'accelerometer; gyroscope; magnetometer';
   f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:40;opacity:0;pointer-events:none;transition:opacity .4s ease;background:transparent';
-  const sp = /space=bath/.test(url) ? 'bath' : 'living', v = v360 >= 0 ? VIEWS[sp][v360 % VIEWS[sp].length] : null; v360 = -1;   // open looking the way the bay's cover looks
+  const sp = /space=bath|[?&]set=/.test(url) ? 'bath' : 'living', v = v360 >= 0 ? VIEWS[sp][v360 % VIEWS[sp].length] : null; v360 = -1;   // open looking the way the bay's cover looks
   f.src = url + '&embed=1' + (v ? `&yaw=${v[0]}&pitch=${v[1]}` : '');
   clearTimeout(open360.t); open360.t = setTimeout(() => { if ($('p360') === f && f.style.opacity !== '1') fail360(); }, 25000);
   if (!(history.state && history.state.p360)) history.pushState({ p360: 1 }, '');   /* the phone's own back button closes the room, it does not leave the display */ document.body.appendChild(f); document.body.classList.add('opening360'); toast('Opening the 360 room');
@@ -372,6 +372,8 @@ async function openViewer(c, soft, sp = 'bath'){
   if (sp === 'living' && fstate.living){ open360(`pano.html?pick=${encodeURIComponent(fstate.living)}${DEALER ? '&dealer=' + DEALER : ''}${ONE ? '&tile=' + encodeURIComponent(ONE) : ''}&back=1`); return; }
   // v32 (test link, Bhavya 08-12: "for living room and bathroom we should put 360"): a bathroom opens as the 360 bathroom with this visitor's three tiles
   if (sp === 'bath' && !c.photo && state.wall && state.floor){ open360(`pano.html?space=bath&wall=${encodeURIComponent(state.wall)}&floor=${encodeURIComponent(state.floor)}&feature=${encodeURIComponent(state.feature || state.wall)}${DEALER ? '&dealer=' + DEALER : ''}${ONE ? '&tile=' + encodeURIComponent(ONE) : ''}&back=1`); return; }
+  // v43 (test link, Bhavya 08-12: wall-tile sets in 360): a set opens as the 360 bathroom laid the set's own way; the bay keeps the set's approved picture as its cover
+  if (sp === 'sets' && cset && DEALER){ open360(`pano.html?set=${encodeURIComponent(cset.no)}&dealer=${DEALER}&back=1`); return; }
   vspace = sp; $('viewer').classList.toggle('fo', floorOnly() || kit()); $('viewer').classList.toggle('st', inSet()); drawPicks();
   $('viewer').classList.toggle('fadein', !!soft);
   $('frame').replaceChildren(c.photo ? pcv : eng.canvas); $('viewer').classList.remove('bare'); $('viewer').classList.add('on'); document.body.style.overflow = 'hidden';

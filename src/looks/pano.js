@@ -113,8 +113,9 @@ uniform vec2 uRes; uniform float uYaw, uPitch, uFoc;
 uniform vec3 uCam; uniform vec4 uRoom; uniform float uRH, uEV, uS, uGlare, uWP; uniform vec4 uMir;
 uniform vec2 uEvenA, uLmedA;                       // [floor, walls]
 uniform sampler2D uBase, uMask, uLight, uRefl, uWrefl, uGrefl; uniform vec2 uReflSz, uWreflSz; uniform int uHasG; uniform vec3 uTavg[3]; uniform float uGB, uShd;
-uniform sampler2DArray uT0, uT1, uT2;              // floor, walls, highlighter wall
-uniform vec2 uTsz[3]; uniform int uTn[3], uTlay[3]; uniform float uTj[3], uWg[3]; uniform vec3 uTg[3]; uniform vec4 uTfin[3]; uniform vec2 uTlh[3];
+uniform sampler2DArray uT0, uT1, uT2, uT3;         // floor, walls, highlighter wall, and in a wall-tile set the dark tile
+uniform vec3 uSetR;                                // a wall-tile set: on, how many dark rows stand on the floor, which row is the highlighter
+uniform vec2 uTsz[4]; uniform int uTn[4], uTlay[4]; uniform float uTj[4], uWg[4]; uniform vec3 uTg[4]; uniform vec4 uTfin[4]; uniform vec2 uTlh[4];
 uniform vec2 uOffF; uniform vec4 uOffW; uniform int uSwF, uFeat, uHas; uniform vec4 uShw; uniform float uTime;
 const float PI = 3.14159265;
 vec3 dirAt(vec2 px){
@@ -132,7 +133,7 @@ vec3 untone(vec3 y){ y = pow(y, vec3(2.2)); float w = uWP*uWP; vec3 b = 1. - y; 
 vec3 sRGB(vec3 c){ return mix(c*12.92, 1.055*pow(max(c, vec3(1e-6)), vec3(1./2.4)) - .055, step(vec3(.0031308), c)); }
 vec3 tileTone(vec3 x, float lmed){ float xl = dot(x, vec3(.2126, .7152, .0722)); x = max(mix(vec3(xl), x, 1.1), 0.);
   vec3 sr = sRGB(x/(lmed*1.04)); const float kn = .82; return clamp(mix(sr, kn + (1. - kn)*tanh((sr - kn)/(1. - kn)), step(vec3(kn), sr)), 0., 1.); }
-vec3 face(int s, vec3 q, vec2 gx, vec2 gy){ return s == 0 ? textureGrad(uT0, q, gx, gy).rgb : s == 1 ? textureGrad(uT1, q, gx, gy).rgb : textureGrad(uT2, q, gx, gy).rgb; }
+vec3 face(int s, vec3 q, vec2 gx, vec2 gy){ return s == 0 ? textureGrad(uT0, q, gx, gy).rgb : s == 1 ? textureGrad(uT1, q, gx, gy).rgb : s == 2 ? textureGrad(uT2, q, gx, gy).rgb : textureGrad(uT3, q, gx, gy).rgb; }
 vec3 tileAlbedo(int s, bool sw, vec2 uv, vec2 dx, vec2 dy, out float g, out vec2 c){
   vec2 tw = sw ? uTsz[s].yx : uTsz[s].xy; float j = uTj[s]; vec2 cw = tw + j;
   c = floor(uv/cw); vec2 f = uv - c*cw; vec2 dd = min(f, cw - f);
@@ -189,6 +190,7 @@ void main(){
     if (id < 5){
       vec2 tuv = uvOn(id, p0, e), dx = uvOn(id, p0, d1) - tuv, dy = uvOn(id, p0, d2) - tuv;
       int s = id == 0 ? 0 : (id - 1 == uFeat ? 2 : 1); int k = id == 0 ? 0 : 1;
+      if (uSetR.x > .5 && id > 0){ float row = floor(tuv.y/(uTsz[1].y + uTj[1])); s = row < uSetR.y ? 3 : (row == uSetR.z ? 2 : 1); }   // a set: dark rows against the floor, one highlighter row, light above
       float g; vec2 c; vec3 a = tileAlbedo(s, id == 0 && uSwF == 1, tuv, dx, dy, g, c);
       vec3 L = dec(textureLod(uLight, uv, 0.).rgb);
       float lmed = uLmedA[k];
@@ -374,9 +376,11 @@ export class Pano {
     const bind = (unit, target, tex, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, tex); gl.uniform1i(u[name], unit); };
     bind(0, gl.TEXTURE_2D, r.base, 'uBase'); bind(1, gl.TEXTURE_2D, r.mask, 'uMask'); bind(2, gl.TEXTURE_2D, r.light, 'uLight'); bind(3, gl.TEXTURE_2D, r.refl, 'uRefl'); bind(4, gl.TEXTURE_2D, r.wrefl, 'uWrefl');
     if (!this.dummy){ this.dummy = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.dummy); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, 1, 1, 1); }
-    const S = [T.floor, T.wall, T.feature || T.wall], has = !!(S[0] && S[1]);
+    const sr = this.setRows || j.setRows, set = sr && T.dark && T.feature ? sr : null;   // a wall-tile set is laid in rows
+    const S = [T.floor, T.wall, T.feature || T.wall, T.dark || T.wall], has = !!(S[0] && S[1]);
+    gl.uniform3f(u.uSetR, set ? 1 : 0, set ? set[0] : 0, set ? set[1] : 0);
     gl.uniform1i(u.uHas, has ? 1 : 0);
-    bind(8, gl.TEXTURE_2D, r.grefl || r.light, 'uGrefl'); gl.uniform1i(u.uHasG, r.grefl ? 1 : 0); gl.uniform1f(u.uGB, j.gbase || .8); gl.uniform1f(u.uShd, j.shadow || 1);
+    bind(9, gl.TEXTURE_2D, r.grefl || r.light, 'uGrefl'); gl.uniform1i(u.uHasG, r.grefl ? 1 : 0); gl.uniform1f(u.uGB, j.gbase || .8); gl.uniform1f(u.uShd, j.shadow || 1);
     S.forEach((x, i) => bind(5 + i, gl.TEXTURE_2D_ARRAY, has ? x.tex : this.dummy, 'uT' + i));
     if (has){
       const fl = S[0], sw = j.long === 'x' ? 0 : 1, tw = sw ? fl.short : fl.long, th = sw ? fl.long : fl.short;
@@ -386,7 +390,9 @@ export class Pano {
       gl.uniform1i(u.uSwF, sw); gl.uniform1i(u.uFeat, feat);
       const fp = S.map(x => FINP[x.fin] || FINP.matt), WG = { hg: 1.15, gloss: .9, matt: 0 };
       gl.uniform2fv(u.uTsz, S.flatMap(x => [x.long, x.short])); gl.uniform1iv(u.uTn, S.map(x => x.n)); gl.uniform1iv(u.uTlay, S.map(x => (x.lay | 0) & 7));
-      gl.uniform1fv(u.uTj, S.map(x => x.joint)); gl.uniform3fv(u.uTg, S.flatMap(x => groutOf(x).map(toLin))); gl.uniform3fv(u.uTavg, S.flatMap(x => (x.avg || x.grout).map(toLin)));
+      gl.uniform1fv(u.uTj, S.map(x => x.joint)); gl.uniform3fv(u.uTg, S.flatMap(x => groutOf(x).map(toLin))); { const av = S.map(x => (x.avg || x.grout).map(toLin)); let A = av.slice(0, 3);
+        if (set){ const rows = Math.max(1, Math.round(j.height/(S[1].short + S[1].joint))), nd = set[0], w = av[1].map((v, i) => (v*(rows - nd - 1) + av[3][i]*nd + av[2][i])/rows); A = [av[0], w, w]; }   // what the fittings mirror: the wall as a whole
+        gl.uniform3fv(u.uTavg, A.flat()); }
       const fgn = j.fgain || 1; gl.uniform4fv(u.uTfin, fp.flatMap(f => [f.f0*fgn, f.fg*fgn, f.fmax*fgn, f.lod - (fgn > 1 ? .5 : 0)]));   /* fgain: a room may ask for a stronger floor shine (bathroom, Bhavya 08-12) */ gl.uniform2fv(u.uTlh, fp.flatMap(f => [f.lip, f.hb])); gl.uniform1fv(u.uWg, S.map(x => WG[x.fin] || 0));
     }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

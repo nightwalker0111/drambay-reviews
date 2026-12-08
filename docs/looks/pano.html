@@ -53,9 +53,10 @@ html, body { margin: 0; height: 100%; background: var(--night); color: #fff; fon
 </head>
 <body>
 <div id="view"></div>
-<div class="top"><button class="back" id="back" aria-label="Back to the display"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><img src="d-logo.png" alt=""><div><b>Living room</b><small>Look all the way round</small></div><button class="pill" id="gyro" aria-pressed="false">Move phone</button></div>
+<div class="top"><button class="back" id="back" aria-label="Back to the display"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><img src="d-logo.png" alt=""><div><b id="ttl">Living room</b><small>Look all the way round</small></div><button class="pill" id="gyro" aria-pressed="false">Move phone</button></div>
 <div class="hint" id="hint">Drag to look round · pinch to zoom</div>
 <div class="bottom"><div class="name"><div><b id="nm"></b><span id="mt"></span></div><span class="count" id="count"></span></div>
+<div class="tools slots" id="slots" style="display:none"></div>
 <div class="tools" id="tools"><label class="find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="Search" autocomplete="off" enterkeyhint="search" aria-label="Search by design name"></label></div>
 <div class="strip" id="strip"></div><div class="none" id="none">No design matches. Clear a filter</div></div>
 <div class="load" id="load"><img src="d-logo.png" alt="Loading"></div>
@@ -66,48 +67,69 @@ const [designs, MH] = await Promise.all(['designs.json', 'mh.json'].map(f => fet
 const face = (n, w) => /^local/.test(MH[n] || '') ? `tiles/${n}.jpg`
   : `https://static.wixstatic.com/media/da1752_${MH[n]}~mv2.jpg/v1/fit/w_${w},h_${w},q_${w > 400 ? 88 : 80},enc_jpg/da1752_${MH[n]}~mv2.jpg`;
 const sizeOf = (d) => `${d.size[0]} x ${d.size[1]}`;
-const decor = (d) => /decor|pattern|medallion/i.test(d.look || '') || /decor/i.test(d.name);
+const NORMAL = new Set(['DRB-5050-003', 'DRB-5050-004', 'DRB-5050-005', 'DRB-5050-008']);
+const decor = (d) => !NORMAL.has((d.pair || [d.code])[0]) && (/decor|pattern|medallion/i.test(d.look || '') || /decor/i.test(d.name));
 const DEALER = Q.get('dealer');   // a stockist's link: only the designs that stockist holds
 const ONE = Q.get('tile');   // a one-design link: only that tile
-const living = designs.filter(d => (!ONE || d.code === ONE) && (DEALER ? (d.dealers || []).includes(DEALER) : d.site !== false) && d.app === 'A' && d.faces && d.faces.length && MH[d.faces[0]] && !decor(d) && (sizeOf(d) === '600 x 1200' || sizeOf(d) === '800 x 1600'));
+const BATH = Q.get('space') === 'bath';
+const room = Q.get('room') || (BATH ? 'b360a' : 'p360b');
+const mine = (d) => (!ONE || d.code === ONE) && (DEALER ? (d.dealers || []).includes(DEALER) : d.site !== false) && d.faces && d.faces.length && MH[d.faces[0]];
+// the same rules as the display hall: living room = 600 x 1200 and 800 x 1600 floors; bathroom = any wall-and-floor tile, a decor tile only as the highlighter wall
+const fits = (d, slot) => mine(d) && !d.pair && (BATH ? (d.app === 'A' || (slot === 'floor' && d.app === 'T')) && !(slot !== 'feature' && decor(d))
+  : d.app === 'A' && !decor(d) && (sizeOf(d) === '600 x 1200' || sizeOf(d) === '800 x 1600'));
+const SLOTS = BATH ? [['wall', 'Walls'], ['floor', 'Floor'], ['feature', 'Highlighter wall']] : [['floor', 'Floor']];
+const DEF = { floor: 'DRB-6012-053', wall: 'DRB-6012-003', feature: 'DRB-6012-012' };
 const FIN = { polished: 'Polished', mirror: 'High gloss', matt: 'Matt' };
-const pano = window.pano = new Pano($('view'));
-const room = Q.get('room') || 'p360b';
-let cur = null;
-async function pick(d){
-  cur = d; [...$('strip').children].forEach(b => b.setAttribute('aria-current', b.dataset.c === d.code));
-  $('nm').textContent = d.name; $('mt').textContent = `${d.finishEn || FIN[d.finish] || ''} · ${d.size[0]} x ${d.size[1]} mm`;
-  await pano.setDesign(d, (n) => face(n, 1536));
-  history.replaceState(null, '', `?pick=${d.code}${DEALER ? '&dealer=' + DEALER : ''}${ONE ? '&tile=' + ONE : ''}${Q.get('back') ? '&back=1' : ''}${Q.get('room') ? '&room=' + room : ''}`);
-}
-living.forEach(d => { const b = document.createElement('button'); b.dataset.c = d.code; b.title = d.name; b.setAttribute('aria-label', d.name); b.style.backgroundImage = `url("${face(d.faces[0], 160)}")`; b.onclick = () => pick(d); $('strip').appendChild(b); });
-// filters: size, finish, and a search by name or code. Only the choices this list really has are offered.
 const finOf = (d) => d.finish === 'mirror' ? 'High gloss' : d.finish === 'polished' ? 'Glossy' : 'Matt';
+if (BATH){ document.title = '360 bathroom · Drambay'; $('ttl').textContent = 'Bathroom'; }
+const pano = window.pano = new Pano($('view'));
+const state = {}; let slot = SLOTS[0][0], list = [];
 const F = { size: '', fin: '', q: '' };
-const sizes = [...new Set(living.map(sizeOf))].sort(), fins = ['Glossy', 'High gloss', 'Matt'].filter(f => living.some(d => finOf(d) === f));
-const chip = (label, key, val) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = label; b.setAttribute('aria-pressed', 'false');
-  b.onclick = () => { F[key] = F[key] === val ? '' : val; apply(); }; b.dataset.k = key; b.dataset.v = val; $('tools').appendChild(b); };
-const sep = () => { const i = document.createElement('i'); i.className = 'sep'; $('tools').appendChild(i); };
-if (sizes.length > 1){ sizes.forEach(z => chip(z, 'size', z)); sep(); }
-if (fins.length > 1) fins.forEach(f => chip(f, 'fin', f));
+function url(){
+  const p = new URLSearchParams(); if (BATH) p.set('space', 'bath');
+  if (BATH){ for (const [k] of SLOTS) p.set(k, state[k].code); } else p.set('pick', state.floor.code);
+  if (DEALER) p.set('dealer', DEALER); if (ONE) p.set('tile', ONE); if (Q.get('back')) p.set('back', '1'); if (Q.get('room')) p.set('room', room);
+  history.replaceState(null, '', '?' + p);
+}
+function label(){ const d = state[slot]; $('nm').textContent = d.name; $('mt').textContent = `${d.finishEn || FIN[d.finish] || ''} · ${d.size[0]} x ${d.size[1]} mm`;
+  [...$('strip').children].forEach(b => b.setAttribute('aria-current', b.dataset.c === d.code)); }
+async function pick(d, k = slot){ state[k] = d; if (k === slot) label(); url(); await pano.setDesign(d, (n) => face(n, 1536), k); }
+function build(){
+  list = designs.filter(d => fits(d, slot)); $('strip').replaceChildren(); [...$('tools').querySelectorAll('.chip,.sep')].forEach(x => x.remove()); F.size = F.fin = F.q = ''; $('q').value = '';
+  list.forEach(d => { const b = document.createElement('button'); b.dataset.c = d.code; b.title = d.name; b.setAttribute('aria-label', d.name); b.style.backgroundImage = `url("${face(d.faces[0], 160)}")`; b.onclick = () => pick(d); $('strip').appendChild(b); });
+  // filters: size, finish, and a search by name or code. Only the choices this list really has are offered.
+  const sizes = [...new Set(list.map(sizeOf))].sort(), fins = ['Glossy', 'High gloss', 'Matt'].filter(f => list.some(d => finOf(d) === f));
+  const chip = (text, key, val) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = text; b.setAttribute('aria-pressed', 'false');
+    b.onclick = () => { F[key] = F[key] === val ? '' : val; apply(); }; b.dataset.k = key; b.dataset.v = val; $('tools').appendChild(b); };
+  const sep = () => { const i = document.createElement('i'); i.className = 'sep'; $('tools').appendChild(i); };
+  if (fins.length > 1){ fins.forEach(f => chip(f, 'fin', f)); if (sizes.length > 1) sep(); }
+  if (sizes.length > 1) sizes.forEach(z => chip(z, 'size', z));
+  [...$('slots').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.s === slot));
+  apply(); if (state[slot]){ label(); $('strip').querySelector('[aria-current="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }
+}
 function apply(){
   const q = F.q.trim().toLowerCase(); let n = 0;
-  [...$('strip').children].forEach((b, i) => { const d = living[i];
+  [...$('strip').children].forEach((b, i) => { const d = list[i];
     const ok = (!F.size || sizeOf(d) === F.size) && (!F.fin || finOf(d) === F.fin) && (!q || d.name.toLowerCase().includes(q) || d.code.toLowerCase().includes(q));
     b.hidden = !ok; b.style.display = ok ? '' : 'none'; if (ok) n++; });
   [...$('tools').querySelectorAll('.chip')].forEach(b => b.setAttribute('aria-pressed', F[b.dataset.k] === b.dataset.v));
-  $('count').textContent = n === living.length ? `${n} designs` : `${n} of ${living.length}`;
-  $('none').style.display = n ? 'none' : 'block'; $('strip').style.display = n ? '' : 'none'; $('strip').scrollLeft = 0;
+  $('count').textContent = n === list.length ? `${n} designs` : `${n} of ${list.length}`;
+  $('none').style.display = n ? 'none' : 'block'; $('strip').style.display = n && !ONE ? '' : 'none'; $('strip').scrollLeft = 0;
 }
 $('q').addEventListener('input', (e) => { F.q = e.target.value; apply(); });
 $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter'){ const b = [...$('strip').children].find(x => !x.hidden); if (b) b.click(); e.target.blur(); } });
-apply();
-const first = living.find(d => d.code === Q.get('pick')) || living[0];
-await Promise.all([pano.loadRoom(`rooms/${room}/`), pick(first)]);
+if (SLOTS.length > 1){ $('slots').style.display = 'flex';
+  SLOTS.forEach(([k, t]) => { const b = document.createElement('button'); b.className = 'chip'; b.dataset.s = k; b.textContent = t; b.onclick = () => { slot = k; build(); }; $('slots').appendChild(b); }); }
+// first tiles: the ones the link names, else the hall's usual start; a one-design or stockist link falls back to what it holds
+const by = (c) => designs.find(d => d.code === c);
+for (const [k] of SLOTS){ const want = by(Q.get(k) || (k === 'floor' || BATH ? Q.get('pick') : '') || '') , def = by(DEF[k]);
+  state[k] = want && fits(want, k) ? want : def && fits(def, k) ? def : designs.find(d => fits(d, k)) || designs.find(d => d.site !== false && !d.pair && d.app === 'A' && MH[(d.faces || [])[0]] && !decor(d)); }
+build();
+await Promise.all([pano.loadRoom(`rooms/${room}/`), ...SLOTS.map(([k]) => pick(state[k], k))]);
 $('strip').querySelector('[aria-current="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 600);
-if (Q.get('back')){ $('back').style.display = 'grid'; $('back').onclick = () => { location.href = `./?walk=1&space=living${DEALER ? '&dealer=' + DEALER : ''}${ONE ? '&tile=' + ONE : ''}`; }; }
-if (ONE){ $('tools').style.display = 'none'; $('strip').style.display = 'none'; }
+if (Q.get('back')){ $('back').style.display = 'grid'; $('back').onclick = () => { location.href = `./?walk=1${BATH ? '' : '&space=living'}${DEALER ? '&dealer=' + DEALER : ''}${ONE ? '&tile=' + ONE : ''}`; }; }
+if (ONE){ $('tools').style.display = 'none'; $('strip').style.display = 'none'; $('slots').style.display = 'none'; }
 const hide = () => { $('hint').style.opacity = 0; }; setTimeout(hide, 4500); $('view').addEventListener('pointerdown', hide, { once: true });
 $('gyro').onclick = async () => {
   const on = $('gyro').getAttribute('aria-pressed') !== 'true';

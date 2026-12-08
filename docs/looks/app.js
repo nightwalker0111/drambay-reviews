@@ -341,6 +341,8 @@ function wholeBtn(room){
 async function openViewer(c, soft, sp = 'bath'){
   // v31 (test link, Bhavya 08-12: "the living room is fine"): the living room opens as the true 360 room, with this visitor's tile on the floor
   if (sp === 'living' && fstate.living){ location.href = `pano.html?pick=${encodeURIComponent(fstate.living)}${DEALER ? '&dealer=' + DEALER : ''}${ONE ? '&tile=' + encodeURIComponent(ONE) : ''}&back=1`; return; }
+  // v32 (test link, Bhavya 08-12: "for living room and bathroom we should put 360"): a bathroom opens as the 360 bathroom with this visitor's three tiles
+  if (sp === 'bath' && !c.photo && state.wall && state.floor){ location.href = `pano.html?space=bath&wall=${encodeURIComponent(state.wall)}&floor=${encodeURIComponent(state.floor)}&feature=${encodeURIComponent(state.feature || state.wall)}${DEALER ? '&dealer=' + DEALER : ''}${ONE ? '&tile=' + encodeURIComponent(ONE) : ''}&back=1`; return; }
   vspace = sp; $('viewer').classList.toggle('fo', floorOnly() || kit()); $('viewer').classList.toggle('st', inSet()); drawPicks();
   $('viewer').classList.toggle('fadein', !!soft);
   $('frame').replaceChildren(c.photo ? pcv : eng.canvas); $('viewer').classList.remove('bare'); $('viewer').classList.add('on'); document.body.style.overflow = 'hidden';

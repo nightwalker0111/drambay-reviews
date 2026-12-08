@@ -101,6 +101,123 @@ void main(){
   o = vec4(col, 1.);
 }`;
 
+// A room whose walls are tiled too (bathroom): floor, walls and one highlighter wall each take their own tile, and the mirror shows the tiled room.
+const FS2 = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2DArray;
+out vec4 o;
+uniform vec2 uRes; uniform float uYaw, uPitch, uFoc;
+uniform vec3 uCam; uniform vec4 uRoom; uniform float uRH, uEV, uS, uGlare, uWP; uniform vec4 uMir;
+uniform vec2 uEvenA, uLmedA;                       // [floor, walls]
+uniform sampler2D uBase, uMask, uLight, uRefl, uWrefl; uniform vec2 uReflSz, uWreflSz;
+uniform sampler2DArray uT0, uT1, uT2;              // floor, walls, highlighter wall
+uniform vec2 uTsz[3]; uniform int uTn[3], uTlay[3]; uniform float uTj[3], uWg[3]; uniform vec3 uTg[3]; uniform vec4 uTfin[3]; uniform vec2 uTlh[3];
+uniform vec2 uOffF; uniform vec4 uOffW; uniform int uSwF, uFeat, uHas;
+const float PI = 3.14159265;
+vec3 dirAt(vec2 px){
+  vec3 c = vec3((px.x - uRes.x*.5)/uFoc, -(px.y - uRes.y*.5)/uFoc, 1.);
+  float cp = cos(uPitch), sp = sin(uPitch);
+  vec3 f = vec3(c.x, c.y*cp + c.z*sp, -c.y*sp + c.z*cp);
+  vec3 F = vec3(cos(uYaw), sin(uYaw), 0.), R = vec3(sin(uYaw), -cos(uYaw), 0.);
+  return normalize(F*f.z + R*f.x + vec3(0., 0., f.y));
+}
+vec2 eq(vec3 d){ return vec2(.5 - atan(d.y, d.x)/(2.*PI), .5 - asin(clamp(d.z, -1., 1.))/PI); }
+float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+vec3 tone(vec3 x){ x *= exp2(uEV); x = x*(1. + x/(uWP*uWP))/(1. + x); return pow(clamp(x, 0., 1.), vec3(1./2.2)); }
+vec3 dec(vec3 e){ return e*e*uS; }
+vec3 sRGB(vec3 c){ return mix(c*12.92, 1.055*pow(max(c, vec3(1e-6)), vec3(1./2.4)) - .055, step(vec3(.0031308), c)); }
+vec3 tileTone(vec3 x, float lmed){ float xl = dot(x, vec3(.2126, .7152, .0722)); x = max(mix(vec3(xl), x, 1.1), 0.);
+  vec3 sr = sRGB(x/(lmed*1.04)); const float kn = .82; return clamp(mix(sr, kn + (1. - kn)*tanh((sr - kn)/(1. - kn)), step(vec3(kn), sr)), 0., 1.); }
+vec3 face(int s, vec3 q, vec2 gx, vec2 gy){ return s == 0 ? textureGrad(uT0, q, gx, gy).rgb : s == 1 ? textureGrad(uT1, q, gx, gy).rgb : textureGrad(uT2, q, gx, gy).rgb; }
+vec3 tileAlbedo(int s, bool sw, vec2 uv, vec2 dx, vec2 dy, out float g, out vec2 c){
+  vec2 tw = sw ? uTsz[s].yx : uTsz[s].xy; float j = uTj[s]; vec2 cw = tw + j;
+  c = floor(uv/cw); vec2 f = uv - c*cw; vec2 dd = min(f, cw - f);
+  vec2 ww = max(abs(dx) + abs(dy), vec2(1e-3));
+  vec2 cov = clamp((min(dd + ww*.5, vec2(j*.5)) - max(dd - ww*.5, vec2(-j*.5))) / ww, 0., 1.);
+  vec2 st = clamp((f - j*.5)/tw, 0., 1.);
+  g = 1. - (1. - cov.x)*(1. - cov.y);
+  int n = uTn[s]; float hsh = h21(c + 17.);
+  int ci = int(c.x), cj = int(c.y);
+  int idx = n <= 1 ? 0 : (n == 2 ? (ci + cj) : (ci + 2*cj)); idx = ((idx % n) + n) % n;
+  int lo = uTlay[s] & 7;
+  vec2 flip = lo == 1 ? mod(c, 2.) : (lo == 3 || lo == 5) ? vec2(0.) : vec2(step(.5, hsh));
+  vec2 q = mix(st, 1. - st, flip); vec2 sg = mix(vec2(1.), vec2(-1.), flip);
+  vec2 gx = dx/tw*sg, gy = dy/tw*sg;
+  if (lo == 5){ int r = int(floor(hsh*4.)); for (int i = 0; i < 3; i++) if (i < r){ q = vec2(1. - q.y, q.x); gx = vec2(-gx.y, gx.x); gy = vec2(-gy.y, gy.x); } }
+  if (n <= 1 && lo == 0){ const float jit = .12; vec2 off = vec2(h21(c + 31.7), h21(c*1.9 + 77.1))*jit; q = off + q*(1. - jit); gx *= 1. - jit; gy *= 1. - jit; }
+  if (sw){ q = q.yx; gx = gx.yx; gy = gy.yx; }
+  vec3 a = face(s, vec3(q, float(idx)), gx, gy);
+  a *= 1. + (h21(c*1.7 + 9.1) - .5)*.03;
+  vec3 gr = uTg[s] * (1. + (h21(vec2(c.x*.37, c.y*.61) + 5.) - .5)*.09);
+  return mix(a, gr, g);
+}
+// which face of the room a ray ends on: 0 floor, 1 wall -x, 2 wall +x, 3 wall -y, 4 wall +y, 5 ceiling
+int hitId(vec3 p, vec3 d){
+  float tx = d.x > 0. ? (uRoom.y - p.x)/d.x : d.x < 0. ? (uRoom.x - p.x)/d.x : 1e12;
+  float ty = d.y > 0. ? (uRoom.w - p.y)/d.y : d.y < 0. ? (uRoom.z - p.y)/d.y : 1e12;
+  float tz = d.z < 0. ? -p.z/d.z : d.z > 0. ? (uRH - p.z)/d.z : 1e12;
+  if (tz <= tx && tz <= ty) return d.z < 0. ? 0 : 5;
+  if (tx <= ty) return d.x < 0. ? 1 : 2;
+  return d.y < 0. ? 3 : 4;
+}
+vec2 uvOn(int id, vec3 p, vec3 d){
+  if (id == 0){ float t = -p.z/d.z; return p.xy + d.xy*t - uRoom.xz + uOffF; }
+  if (id <= 2){ float t = ((id == 1 ? uRoom.x : uRoom.y) - p.x)/d.x; vec3 P = p + d*t; return vec2(P.y - uRoom.z + (id == 1 ? uOffW.x : uOffW.y), P.z); }
+  float t = ((id == 3 ? uRoom.z : uRoom.w) - p.y)/d.y; vec3 P = p + d*t; return vec2(P.x - uRoom.x + (id == 3 ? uOffW.z : uOffW.w), P.z);
+}
+bool inMirror(vec3 d){
+  if (uMir.w <= 0. || d.x >= 0.) return false;
+  float t = (uMir.x - uCam.x)/d.x; vec3 P = uCam + d*t; return length(P.yz - uMir.yz) < uMir.w;
+}
+void main(){
+  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  vec3 d = dirAt(px);
+  vec2 uv = eq(d);
+  vec2 gx = dFdx(uv), gy = dFdy(uv); gx.x -= round(gx.x); gy.x -= round(gy.x);
+  vec3 col = textureGrad(uBase, uv, gx, gy).rgb;
+  float m = uHas == 1 ? textureGrad(uMask, uv, gx, gy).r : 0.;
+  if (m > .002){
+    vec3 d1 = dirAt(px + vec2(1., 0.)), d2 = dirAt(px + vec2(0., 1.));
+    bool mir = inMirror(d);
+    vec3 p0 = uCam, e = d;
+    if (mir){ p0.x = 2.*uMir.x - p0.x; e.x = -e.x; d1.x = -d1.x; d2.x = -d2.x; }   // the mirror: the same room seen from behind the glass
+    int id = hitId(p0, e);
+    if (id < 5){
+      vec2 tuv = uvOn(id, p0, e), dx = uvOn(id, p0, d1) - tuv, dy = uvOn(id, p0, d2) - tuv;
+      int s = id == 0 ? 0 : (id - 1 == uFeat ? 2 : 1); int k = id == 0 ? 0 : 1;
+      float g; vec2 c; vec3 a = tileAlbedo(s, id == 0 && uSwF == 1, tuv, dx, dy, g, c);
+      vec3 L = dec(texture(uLight, uv).rgb);
+      float lmed = uLmedA[k];
+      float ll = max(dot(L, vec3(.2126, .7152, .0722)), 1e-4);
+      vec3 Le = mix(L, vec3(ll), .6) * pow(ll/lmed, uEvenA[k] - 1.);
+      vec3 lin = a*Le;
+      if (id == 0){
+        if (uTfin[0].z > 0. && !mir && d.z < -.002){
+          vec2 ul = vec2(uv.x, (uv.y - .5)*2.); vec2 lgx = vec2(gx.x, gx.y*2.), lgy = vec2(gy.x, gy.y*2.);
+          float a1 = (h21(c + 11.3) - .5)*2., a2 = (h21(c*1.3 + 4.7) - .5)*2.;
+          vec2 tilt = vec2(a1/(2.*PI), a2*2./PI) * uTlh[0].x * 3.2;
+          vec2 ur = ul + vec2(tilt.x, tilt.y*2.);
+          float k1 = exp2(uTfin[0].w), k2 = exp2(uTfin[0].w + 1.7);
+          vec3 rf = .6*dec(textureGrad(uRefl, ur, lgx*k1 + vec2(k1/uReflSz.x, 0.), lgy*k1 + vec2(0., k1/uReflSz.y)).rgb)
+                  + .4*dec(textureGrad(uRefl, ur, lgx*k2 + vec2(k2/uReflSz.x, 0.), lgy*k2 + vec2(0., k2/uReflSz.y)).rgb);
+          if (uGlare > 0.){ float lm = max(rf.r, max(rf.g, rf.b)); float kn = .35*uS/8.; if (lm > kn) rf *= (kn + (lm - kn)*(1. - uGlare)) / lm; }
+          float cosv = clamp(-d.z, 0., 1.);
+          float F = min(uTfin[0].x + uTfin[0].y*pow(1. - cosv, 2.5), uTfin[0].z) * (1. - g);
+          lin = lin*(1. - F) + rf*F + max(rf - .5, 0.)*uTlh[0].y*(1. - g)*.5;
+        }
+      } else if (uWg[s] > 0.){
+        // a glossy wall: the room's own soft reflection, as the render saw it on a polished coat. It breaks a little at every joint.
+        float k1 = exp2(uTfin[s].w + 1.4);
+        vec2 jt = (vec2(h21(c + 11.3), h21(c*1.3 + 4.7)) - .5) * uTlh[s].x * .5;
+        vec3 wr = dec(textureGrad(uWrefl, uv + jt, gx*k1 + vec2(k1/uWreflSz.x, 0.), gy*k1 + vec2(0., k1/uWreflSz.y)).rgb);
+        if (uGlare > 0.){ float lm = max(wr.r, max(wr.g, wr.b)); float kn = .35*uS/8.; if (lm > kn) wr *= (kn + (lm - kn)*(1. - uGlare)) / lm; }
+        lin += wr * uWg[s] * (1. - g);
+      }
+      col = clamp(col + m*(tileTone(lin, lmed) - tone(L*.8)), 0., 1.);
+    }
+  }
+  o = vec4(col, 1.);
+}`;
+
 async function bitmap(url){
   const r = await fetch(url, { mode: 'cors' }); if (!r.ok) throw new Error(url + ' ' + r.status);
   const b = await r.blob();
@@ -112,7 +229,7 @@ export class Pano {
     this.eng = opts.engine || new Engine(); const gl = this.gl = this.eng.gl;
     this.canvas = this.eng.canvas; host.appendChild(this.canvas);
     this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block';
-    this.prog = this.eng._prog(VS, FS);
+    this.prog = this.eng._prog(VS, FS); this.prog2 = null; this.sets = {};
     this.yaw = 0; this.pitch = -.45; this.hfov = 1.25; this.vy = 0; this.vp = 0;
     this.room = null; this.set = null; this.dirty = true; this.auto = opts.auto !== false; this.t0 = performance.now();
     this._input(); this._resize(); new ResizeObserver(() => this._resize()).observe(host); this.host = host;
@@ -133,15 +250,16 @@ export class Pano {
   async loadRoom(dir, at = (p) => p){
     const j = await (await fetch(at(dir + 'room.json'))).json();
     const big = j.baseHD && this.eng.maxTex >= j.baseHD[1] && !(navigator.connection && navigator.connection.saveData);   // the sharp picture where the device can hold it
-    const [base, mask, light, refl] = await Promise.all([big ? j.baseHD[0] : 'base.jpg', 'mask.png', 'light.jpg', 'refl.jpg'].map(f => bitmap(at(dir + f))));
+    const [base, mask, light, refl, wrefl] = await Promise.all([big ? j.baseHD[0] : 'base.jpg', 'mask.png', 'light.jpg', 'refl.jpg'].concat(j.walls ? ['wrefl.jpg'] : []).map(f => bitmap(at(dir + f))));
     const room = { j, base: this._tex(base, { mip: true, wrap: true }), mask: this._tex(mask, { mip: true, wrap: true }), light: this._tex(light, { wrap: true }),
       refl: this._tex(refl, { mip: true, wrap: true }), rsz: [refl.width, refl.height] };
-    [base, mask, light, refl].forEach(b => b.close && b.close());
+    if (wrefl){ room.wrefl = this._tex(wrefl, { mip: true, wrap: true }); room.wsz = [wrefl.width, wrefl.height]; if (!this.prog2) this.prog2 = this.eng._prog(VS, FS2); }
+    [base, mask, light, refl, wrefl].forEach(b => b && b.close && b.close());
     this.room = room;
     if (this.firstRoom !== false){ this.yaw = (j.yaw || 0)*Math.PI/180; this.pitch = (j.pitch || -25)*Math.PI/180; this.firstRoom = false; }
     this.dirty = true; return room;
   }
-  async setDesign(design, urlOf){ this.set = await this.eng.loadSet(design, urlOf); this.dirty = true; return this.set; }
+  async setDesign(design, urlOf, slot = 'floor'){ const S = await this.eng.loadSet(design, urlOf); this.sets[slot] = S; if (slot === 'floor') this.set = S; this.dirty = true; return S; }
   _resize(){
     const r = this.host ? this.host.getBoundingClientRect() : this.canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -176,11 +294,42 @@ export class Pano {
   _clamp(){ this.pitch = Math.max(-1.45, Math.min(.75, this.pitch)); }
   _frame(){
     const now = performance.now(), dt = Math.min(50, now - (this._t || now)); this._t = now;
-    if (this.auto && this.room && this.set && now - this.t0 > 900){ this.yaw += dt*.00009; this.dirty = true; }   // a slow look round until the first touch
+    if (this.auto && this.room && (this.set || this.sets.wall) && now - this.t0 > 900){ this.yaw += dt*.00009; this.dirty = true; }   // a slow look round until the first touch
     if (Math.abs(this.vy) + Math.abs(this.vp) > 1e-5){ this.yaw += this.vy*dt; this.pitch += this.vp*dt; const k = Math.pow(.94, dt/16); this.vy *= k; this.vp *= k; this._clamp(); this.dirty = true; }
     if (!this.dirty || !this.room) return; this.dirty = false; this.draw();
   }
+  drawWalls(){
+    const gl = this.gl, P = this.prog2, u = P.u, r = this.room, j = r.j, T = this.sets;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.useProgram(P); gl.bindVertexArray(this.eng.vao);
+    const w = this.canvas.width, h = this.canvas.height, foc = (w*.5) / Math.tan(this.hfov*(w >= h ? 1.25 : .85)*.5);
+    gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uYaw, this.yaw); gl.uniform1f(u.uPitch, this.pitch); gl.uniform1f(u.uFoc, foc);
+    gl.uniform3f(u.uCam, j.cam[0], j.cam[1], j.cam[2]); gl.uniform4f(u.uRoom, j.room[0], j.room[1], j.room[2], j.room[3]); gl.uniform1f(u.uRH, j.height);
+    const mi = j.mirror || [0, 0, 0, 0]; gl.uniform4f(u.uMir, mi[0], mi[1], mi[2], mi[3]);
+    gl.uniform1f(u.uEV, j.ev); gl.uniform1f(u.uWP, j.wp || 8); gl.uniform1f(u.uS, j.S); gl.uniform1f(u.uGlare, j.glare || 0);
+    gl.uniform2f(u.uEvenA, j.even || 1, j.evenW || j.even || 1); gl.uniform2f(u.uLmedA, j.lmed || .3, j.lmedW || j.lmed || .3);
+    gl.uniform2f(u.uReflSz, r.rsz[0], r.rsz[1]); gl.uniform2f(u.uWreflSz, r.wsz[0], r.wsz[1]);
+    const bind = (unit, target, tex, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, tex); gl.uniform1i(u[name], unit); };
+    bind(0, gl.TEXTURE_2D, r.base, 'uBase'); bind(1, gl.TEXTURE_2D, r.mask, 'uMask'); bind(2, gl.TEXTURE_2D, r.light, 'uLight'); bind(3, gl.TEXTURE_2D, r.refl, 'uRefl'); bind(4, gl.TEXTURE_2D, r.wrefl, 'uWrefl');
+    if (!this.dummy){ this.dummy = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.dummy); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, 1, 1, 1); }
+    const S = [T.floor, T.wall, T.feature || T.wall], has = !!(S[0] && S[1]);
+    gl.uniform1i(u.uHas, has ? 1 : 0);
+    S.forEach((x, i) => bind(5 + i, gl.TEXTURE_2D_ARRAY, has ? x.tex : this.dummy, 'uT' + i));
+    if (has){
+      const fl = S[0], sw = j.long === 'x' ? 0 : 1, tw = sw ? fl.short : fl.long, th = sw ? fl.long : fl.short;
+      const X = j.room[1] - j.room[0], Y = j.room[3] - j.room[2], so = Engine.startOff, feat = j.feature == null ? 2 : j.feature;
+      const wl = (i) => { const x = i === feat ? S[2] : S[1]; return so(i < 2 ? Y : X, x.long, x.joint); };   // wall tiles lie long side across, every wall centred on itself
+      gl.uniform2f(u.uOffF, so(X, tw, fl.joint), so(Y, th, fl.joint)); gl.uniform4f(u.uOffW, wl(0), wl(1), wl(2), wl(3));
+      gl.uniform1i(u.uSwF, sw); gl.uniform1i(u.uFeat, feat);
+      const fp = S.map(x => FINP[x.fin] || FINP.matt), WG = { hg: .5, gloss: .32, matt: 0 };
+      gl.uniform2fv(u.uTsz, S.flatMap(x => [x.long, x.short])); gl.uniform1iv(u.uTn, S.map(x => x.n)); gl.uniform1iv(u.uTlay, S.map(x => (x.lay | 0) & 7));
+      gl.uniform1fv(u.uTj, S.map(x => x.joint)); gl.uniform3fv(u.uTg, S.flatMap(x => x.grout.map(toLin)));
+      gl.uniform4fv(u.uTfin, fp.flatMap(f => [f.f0, f.fg, f.fmax, f.lod])); gl.uniform2fv(u.uTlh, fp.flatMap(f => [f.lip, f.hb])); gl.uniform1fv(u.uWg, S.map(x => WG[x.fin] || 0));
+    }
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
   draw(){
+    if (this.room.j.walls) return this.drawWalls();
     const gl = this.gl, P = this.prog, u = P.u, r = this.room, j = r.j, S = this.set;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.useProgram(P); gl.bindVertexArray(this.eng.vao);

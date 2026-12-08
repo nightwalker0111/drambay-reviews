@@ -71,8 +71,9 @@ const NORMAL = new Set(['DRB-5050-003', 'DRB-5050-004', 'DRB-5050-005', 'DRB-505
 const decor = (d) => !NORMAL.has((d.pair || [d.code])[0]) && (/decor|pattern|medallion/i.test(d.look || '') || /decor/i.test(d.name));
 const DEALER = Q.get('dealer');   // a stockist's link: only the designs that stockist holds
 const ONE = Q.get('tile');   // a one-design link: only that tile
-const BATH = Q.get('space') === 'bath';
-const room = Q.get('room') || (BATH ? 'b360a' : 'p360b');
+const BATH = Q.get('space') === 'bath', EMBED = !!Q.get('embed');
+if (EMBED) $('load').remove();   // opened over the display hall: the hall stays on screen until this room is drawn
+const room = Q.get('room') || (BATH ? 'b360b' : 'p360b');
 const mine = (d) => (!ONE || d.code === ONE) && (DEALER ? (d.dealers || []).includes(DEALER) : d.site !== false) && d.faces && d.faces.length && MH[d.faces[0]];
 // the same rules as the display hall: living room = 600 x 1200 and 800 x 1600 floors; bathroom = any wall-and-floor tile, a decor tile only as the highlighter wall
 const fits = (d, slot) => mine(d) && !d.pair && (BATH ? (d.app === 'A' || (slot === 'floor' && d.app === 'T')) && !(slot !== 'feature' && decor(d))
@@ -88,7 +89,7 @@ const F = { size: '', fin: '', q: '' };
 function url(){
   const p = new URLSearchParams(); if (BATH) p.set('space', 'bath');
   if (BATH){ for (const [k] of SLOTS) p.set(k, state[k].code); } else p.set('pick', state.floor.code);
-  if (DEALER) p.set('dealer', DEALER); if (ONE) p.set('tile', ONE); if (Q.get('back')) p.set('back', '1'); if (Q.get('room')) p.set('room', room);
+  if (DEALER) p.set('dealer', DEALER); if (ONE) p.set('tile', ONE); if (Q.get('back')) p.set('back', '1'); if (EMBED) p.set('embed', '1'); if (Q.get('room')) p.set('room', room);
   history.replaceState(null, '', '?' + p);
 }
 function label(){ const d = state[slot]; $('nm').textContent = d.name; $('mt').textContent = `${d.finishEn || FIN[d.finish] || ''} · ${d.size[0]} x ${d.size[1]} mm`;
@@ -126,9 +127,10 @@ for (const [k] of SLOTS){ const want = by(Q.get(k) || (k === 'floor' || BATH ? Q
   state[k] = want && fits(want, k) ? want : def && fits(def, k) ? def : designs.find(d => fits(d, k)) || designs.find(d => d.site !== false && !d.pair && d.app === 'A' && MH[(d.faces || [])[0]] && !decor(d)); }
 build();
 await Promise.all([pano.loadRoom(`rooms/${room}/`), ...SLOTS.map(([k]) => pick(state[k], k))]);
+if (Q.get('yaw')){ pano.yaw = +Q.get('yaw')*Math.PI/180; pano.pitch = +(Q.get('pitch') || -15)*Math.PI/180; pano.auto = false; pano.dirty = true; }
 $('strip').querySelector('[aria-current="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
-$('load').style.opacity = 0; setTimeout(() => $('load').remove(), 600);
-if (Q.get('back')){ $('back').style.display = 'grid'; $('back').onclick = () => { location.href = `./?walk=1${BATH ? '' : '&space=living'}${DEALER ? '&dealer=' + DEALER : ''}${ONE ? '&tile=' + ONE : ''}`; }; }
+if (EMBED){ await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); parent.postMessage('p360-ready', location.origin); } else { $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 600); }
+if (Q.get('back')){ $('back').style.display = 'grid'; $('back').onclick = () => { if (EMBED){ parent.postMessage('p360-close', location.origin); return; } location.href = `./?walk=1${BATH ? '' : '&space=living'}${DEALER ? '&dealer=' + DEALER : ''}${ONE ? '&tile=' + ONE : ''}`; }; }
 if (ONE){ $('tools').style.display = 'none'; $('strip').style.display = 'none'; $('slots').style.display = 'none'; }
 const hide = () => { $('hint').style.opacity = 0; }; setTimeout(hide, 4500); $('view').addEventListener('pointerdown', hide, { once: true });
 $('gyro').onclick = async () => {

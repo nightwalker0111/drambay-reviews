@@ -111,7 +111,7 @@ uniform vec2 uEvenA, uLmedA;                       // [floor, walls]
 uniform sampler2D uBase, uMask, uLight, uRefl, uWrefl; uniform vec2 uReflSz, uWreflSz;
 uniform sampler2DArray uT0, uT1, uT2;              // floor, walls, highlighter wall
 uniform vec2 uTsz[3]; uniform int uTn[3], uTlay[3]; uniform float uTj[3], uWg[3]; uniform vec3 uTg[3]; uniform vec4 uTfin[3]; uniform vec2 uTlh[3];
-uniform vec2 uOffF; uniform vec4 uOffW; uniform int uSwF, uFeat, uHas;
+uniform vec2 uOffF; uniform vec4 uOffW; uniform int uSwF, uFeat, uHas; uniform vec4 uShw; uniform float uTime;
 const float PI = 3.14159265;
 vec3 dirAt(vec2 px){
   vec3 c = vec3((px.x - uRes.x*.5)/uFoc, -(px.y - uRes.y*.5)/uFoc, 1.);
@@ -215,6 +215,25 @@ void main(){
       col = clamp(col + m*(tileTone(lin, lmed) - tone(L*.8)), 0., 1.);
     }
   }
+  if (uShw.w > 0.){   // the shower runs: fine falling threads of water under the rain head, three rings deep
+    vec2 oc = uCam.xy - uShw.xy; float qa = dot(d.xy, d.xy), qb = dot(oc, d.xy); float acc = 0.;
+    for (int r = 0; r < 3; r++){
+      float rad = uShw.w*(1. - float(r)*.3), disc = qb*qb - qa*(dot(oc, oc) - rad*rad);
+      if (disc <= 0. || qa < 1e-6) continue; float sq = sqrt(disc);
+      for (int i = 0; i < 2; i++){
+        float t = (-qb + (i == 0 ? -sq : sq))/qa; if (t <= 0.) continue; vec3 P = uCam + d*t; if (P.z < 0. || P.z > uShw.z) continue;
+        float n = 26. - float(r)*7., an = atan(P.y - uShw.y, P.x - uShw.x)/(2.*PI)*n, id = floor(an) + float(r)*31. + float(i)*57.;
+        float fx = abs(fract(an) - .5), wpx = max(fwidth(an), 1e-4);
+        float line = smoothstep(.10 + wpx, .10 - wpx*.5 - .02, fx + h21(vec2(id, 3.))*.25);
+        float ph = P.z/420. + uTime*(2.6 + h21(vec2(id, 9.))*.9) + h21(vec2(id, 1.))*9.;
+        float dash = smoothstep(.0, .25, fract(ph)) * smoothstep(1., .55, fract(ph));
+        acc += line*dash*(.5 + .5*h21(vec2(id, 5.)));
+      }
+    }
+    float sp = 0.;   // a soft splash haze where the water lands
+    if (d.z < -.01){ float t = uCam.z/-d.z; vec2 P = uCam.xy + d.xy*t; float rr = length(P - uShw.xy)/uShw.w; sp = smoothstep(1.9, .2, rr)*(.5 + .5*h21(floor(P/9.) + floor(uTime*14.))); }
+    col = clamp(col + vec3(.86, .92, 1.)*(min(acc, 1.6)*.2 + sp*.07), 0., 1.);
+  }
   o = vec4(col, 1.);
 }`;
 
@@ -227,11 +246,12 @@ async function bitmap(url){
 export class Pano {
   constructor(host, opts = {}){
     this.eng = opts.engine || new Engine(); const gl = this.gl = this.eng.gl;
-    this.canvas = this.eng.canvas; host.appendChild(this.canvas);
-    this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block';
+    this.canvas = this.eng.canvas; this.off = !host;
+    if (host){ host.appendChild(this.canvas); this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block'; }
     this.prog = this.eng._prog(VS, FS); this.prog2 = null; this.sets = {};
     this.yaw = 0; this.pitch = -.45; this.hfov = 1.25; this.vy = 0; this.vp = 0;
     this.room = null; this.set = null; this.dirty = true; this.auto = opts.auto !== false; this.t0 = performance.now();
+    if (this.off) return;   // no screen of its own: only still() pictures, drawn on the engine's canvas (the hall's bay covers)
     this._input(); this._resize(); new ResizeObserver(() => this._resize()).observe(host); this.host = host;
     const loop = () => { this._frame(); requestAnimationFrame(loop); }; requestAnimationFrame(loop);
   }
@@ -296,7 +316,13 @@ export class Pano {
     const now = performance.now(), dt = Math.min(50, now - (this._t || now)); this._t = now;
     if (this.auto && this.room && (this.set || this.sets.wall) && now - this.t0 > 900){ this.yaw += dt*.00009; this.dirty = true; }   // a slow look round until the first touch
     if (Math.abs(this.vy) + Math.abs(this.vp) > 1e-5){ this.yaw += this.vy*dt; this.pitch += this.vp*dt; const k = Math.pow(.94, dt/16); this.vy *= k; this.vp *= k; this._clamp(); this.dirty = true; }
+    if (this.room && this.room.j.shower && this.shower !== false && this.sets.wall) this.dirty = true;   // running water
     if (!this.dirty || !this.room) return; this.dirty = false; this.draw();
+  }
+  // one still picture of a room, w x h px, looking along yaw/pitch (degrees). Returns the engine's canvas: copy it before the next draw.
+  still(room, sets, w, h, yaw, pitch){
+    this.room = room; this.sets = sets; this.set = sets.floor; this.canvas.width = w; this.canvas.height = h;
+    this.yaw = yaw*Math.PI/180; this.pitch = pitch*Math.PI/180; this.still_ = true; this.draw(); return this.canvas;
   }
   drawWalls(){
     const gl = this.gl, P = this.prog2, u = P.u, r = this.room, j = r.j, T = this.sets;
@@ -306,6 +332,7 @@ export class Pano {
     gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uYaw, this.yaw); gl.uniform1f(u.uPitch, this.pitch); gl.uniform1f(u.uFoc, foc);
     gl.uniform3f(u.uCam, j.cam[0], j.cam[1], j.cam[2]); gl.uniform4f(u.uRoom, j.room[0], j.room[1], j.room[2], j.room[3]); gl.uniform1f(u.uRH, j.height);
     const mi = j.mirror || [0, 0, 0, 0]; gl.uniform4f(u.uMir, mi[0], mi[1], mi[2], mi[3]);
+    const sh = (this.shower !== false && j.shower) || [0, 0, 0, 0]; gl.uniform4f(u.uShw, sh[0], sh[1], sh[2], sh[3]); gl.uniform1f(u.uTime, this.still_ ? 1.7 : (performance.now() - this.t0)/1000);
     gl.uniform1f(u.uEV, j.ev); gl.uniform1f(u.uWP, j.wp || 8); gl.uniform1f(u.uS, j.S); gl.uniform1f(u.uGlare, j.glare || 0);
     gl.uniform2f(u.uEvenA, j.even || 1, j.evenW || j.even || 1); gl.uniform2f(u.uLmedA, j.lmed || .3, j.lmedW || j.lmed || .3);
     gl.uniform2f(u.uReflSz, r.rsz[0], r.rsz[1]); gl.uniform2f(u.uWreflSz, r.wsz[0], r.wsz[1]);

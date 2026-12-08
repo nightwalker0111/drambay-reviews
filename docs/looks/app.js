@@ -1,4 +1,5 @@
 import { Engine, SLAB_CLEAN } from './engine.js';
+import { Pano } from './pano.js';
 import { Hall, WIN } from './hall.js';
 import { asset, DATA } from './assets.js';      // where each picture lives: next to the page on the test link, Wix Media on drambay.com
 
@@ -338,11 +339,34 @@ function wholeBtn(room){
   const b = $('wholeb'); if (!b) return; b.hidden = !(room && room.j.wide);
   b.querySelector('span').textContent = whole ? 'Fill screen' : 'Whole room'; b.setAttribute('aria-pressed', whole && !b.hidden ? 'true' : 'false');
 }
+
+// v33 (test link, Bhavya 08-12): the 360 room opens over the hall and fades in once it is drawn: no black screen in between. The hall stays as it was underneath.
+const P360 = { living: 'p360b', bath: 'b360b' };
+const VIEWS = { bath: [[178, -10], [-118, -12], [48, -16]], living: [[-68, -24], [22, -22], [150, -24]] };
+let pstill = null, v360 = -1; const prooms = {};
+function open360(url){
+  let f = $('p360'); if (f) f.remove();
+  f = document.createElement('iframe'); f.id = 'p360'; f.title = '360 room'; f.allow = 'accelerometer; gyroscope; magnetometer';
+  f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:40;opacity:0;pointer-events:none;transition:opacity .4s ease;background:transparent';
+  const sp = /space=bath/.test(url) ? 'bath' : 'living', v = v360 >= 0 ? VIEWS[sp][v360 % VIEWS[sp].length] : null; v360 = -1;   // open looking the way the bay's cover looks
+  f.src = url + '&embed=1' + (v ? `&yaw=${v[0]}&pitch=${v[1]}` : ''); document.body.appendChild(f); document.body.classList.add('opening360'); toast('Opening the 360 room');
+}
+window.addEventListener('message', (e) => {
+  if (e.origin !== location.origin) return; const f = $('p360'); if (!f) return;
+  if (e.data === 'p360-ready'){ f.style.opacity = 1; f.style.pointerEvents = 'auto'; document.body.classList.remove('opening360'); }
+  if (e.data === 'p360-close'){ f.style.opacity = 0; f.style.pointerEvents = 'none'; setTimeout(() => f.remove(), 420); }
+});
+// a bay's cover picture for a 360 room: one still view of that room with the bay's tiles (three views take turns, so the row does not repeat)
+async function still360(sp, S, w, h, n, put){
+  if (!pstill) pstill = new Pano(null, { engine: eng });
+  const room = await (prooms[sp] || (prooms[sp] = pstill.loadRoom(`rooms/${P360[sp]}/`)));
+  const v = VIEWS[sp][n % VIEWS[sp].length], cv = pstill.still(room, S, Math.round(w), Math.round(h), v[0], v[1]); put(cv, cv.width, cv.height);
+}
 async function openViewer(c, soft, sp = 'bath'){
   // v31 (test link, Bhavya 08-12: "the living room is fine"): the living room opens as the true 360 room, with this visitor's tile on the floor
-  if (sp === 'living' && fstate.living){ location.href = `pano.html?pick=${encodeURIComponent(fstate.living)}${DEALER ? '&dealer=' + DEALER : ''}${ONE ? '&tile=' + encodeURIComponent(ONE) : ''}&back=1`; return; }
+  if (sp === 'living' && fstate.living){ open360(`pano.html?pick=${encodeURIComponent(fstate.living)}${DEALER ? '&dealer=' + DEALER : ''}${ONE ? '&tile=' + encodeURIComponent(ONE) : ''}&back=1`); return; }
   // v32 (test link, Bhavya 08-12: "for living room and bathroom we should put 360"): a bathroom opens as the 360 bathroom with this visitor's three tiles
-  if (sp === 'bath' && !c.photo && state.wall && state.floor){ location.href = `pano.html?space=bath&wall=${encodeURIComponent(state.wall)}&floor=${encodeURIComponent(state.floor)}&feature=${encodeURIComponent(state.feature || state.wall)}${DEALER ? '&dealer=' + DEALER : ''}${ONE ? '&tile=' + encodeURIComponent(ONE) : ''}&back=1`; return; }
+  if (sp === 'bath' && !c.photo && state.wall && state.floor){ open360(`pano.html?space=bath&wall=${encodeURIComponent(state.wall)}&floor=${encodeURIComponent(state.floor)}&feature=${encodeURIComponent(state.feature || state.wall)}${DEALER ? '&dealer=' + DEALER : ''}${ONE ? '&tile=' + encodeURIComponent(ONE) : ''}&back=1`); return; }
   vspace = sp; $('viewer').classList.toggle('fo', floorOnly() || kit()); $('viewer').classList.toggle('st', inSet()); drawPicks();
   $('viewer').classList.toggle('fadein', !!soft);
   $('frame').replaceChildren(c.photo ? pcv : eng.canvas); $('viewer').classList.remove('bare'); $('viewer').classList.add('on'); document.body.style.overflow = 'hidden';
@@ -558,13 +582,15 @@ function buildHall(){
       if (b.sp === 'sets'){ const r = await photoRoom(setOf(b.combo.set), b.combo.photo).room; put(r.img, r.img.naturalWidth, r.img.naturalHeight); return; }      // a set: its approved picture, as it is
       const room = await roomOf(b.base).room; let S;
       for (;;){ S = {}; for (const k of ['floor', 'wall', 'feature']) S[k] = b.combo[k] ? await eng.loadSet(byCode(b.combo[k]), full) : S.floor; if (!open) break; await wait(200); }
+      const sp3 = b.sp ? null : b.combo.wall ? 'bath' : hspace === 'living' ? 'living' : null;   // these two spaces open as 360 rooms, so their bays show the 360 room too
+      if (sp3){ try { const hh = w * WIN[3] / WIN[2], k = Math.min(2, 1400 / Math.max(w, hh)), kk = Math.max(1, k); await still360(sp3, S, w * kk, hh * kk, Math.max(0, bays.indexOf(b)), put); return; } catch (e) { console.warn('360 cover', e); } }
       const h = w * WIN[3] / WIN[2], cv = eng.render(room, S, { width: Math.min(room.j.W, Math.ceil(Math.max(w, h * room.j.W / room.j.H))), grain: .008 });
       put(cv, cv.width, cv.height);
     },
     onMove: (on) => $('hall').classList.toggle('going', on),
     onBay: (i) => hcount(i),
     onEnter: (i) => {
-      const b = bays[i];
+      const b = bays[i]; v360 = i;
       if (oneList){ openViewer(oneList[i % oneList.length], true, b.sp); return; }
       if (b.sp === 'sets'){ cset = setOf(b.combo.set); openViewer(photoRoom(cset, b.combo.photo), true, 'sets'); return; }      // one-design link: every bay is this tile in one of its rooms
       if (b.sp === 'kitchen'){ kstate.slab = b.combo.wall; kstate.floor = b.combo.floor; save(); openViewer(roomOf(b.base), true, 'kitchen'); return; }

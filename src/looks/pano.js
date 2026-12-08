@@ -112,7 +112,7 @@ out vec4 o;
 uniform vec2 uRes; uniform float uYaw, uPitch, uFoc;
 uniform vec3 uCam; uniform vec4 uRoom; uniform float uRH, uEV, uS, uGlare, uWP; uniform vec4 uMir;
 uniform vec2 uEvenA, uLmedA;                       // [floor, walls]
-uniform sampler2D uBase, uMask, uLight, uRefl, uWrefl; uniform vec2 uReflSz, uWreflSz;
+uniform sampler2D uBase, uMask, uLight, uRefl, uWrefl, uGrefl; uniform vec2 uReflSz, uWreflSz; uniform int uHasG; uniform vec3 uTavg[3]; uniform float uGB;
 uniform sampler2DArray uT0, uT1, uT2;              // floor, walls, highlighter wall
 uniform vec2 uTsz[3]; uniform int uTn[3], uTlay[3]; uniform float uTj[3], uWg[3]; uniform vec3 uTg[3]; uniform vec4 uTfin[3]; uniform vec2 uTlh[3];
 uniform vec2 uOffF; uniform vec4 uOffW; uniform int uSwF, uFeat, uHas; uniform vec4 uShw; uniform float uTime;
@@ -128,6 +128,7 @@ vec2 eq(vec3 d){ return vec2(.5 - atan(d.y, d.x)/(2.*PI), .5 - asin(clamp(d.z, -
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 vec3 tone(vec3 x){ x *= exp2(uEV); x = x*(1. + x/(uWP*uWP))/(1. + x); return pow(clamp(x, 0., 1.), vec3(1./2.2)); }
 vec3 dec(vec3 e){ return e*e*uS; }
+vec3 untone(vec3 y){ y = pow(y, vec3(2.2)); float w = uWP*uWP; vec3 b = 1. - y; return (-b + sqrt(b*b + 4.*y/w))*w*.5/exp2(uEV); }
 vec3 sRGB(vec3 c){ return mix(c*12.92, 1.055*pow(max(c, vec3(1e-6)), vec3(1./2.4)) - .055, step(vec3(.0031308), c)); }
 vec3 tileTone(vec3 x, float lmed){ float xl = dot(x, vec3(.2126, .7152, .0722)); x = max(mix(vec3(xl), x, 1.1), 0.);
   vec3 sr = sRGB(x/(lmed*1.04)); const float kn = .82; return clamp(mix(sr, kn + (1. - kn)*tanh((sr - kn)/(1. - kn)), step(vec3(kn), sr)), 0., 1.); }
@@ -219,6 +220,16 @@ void main(){
       col = clamp(col + m*(tileTone(lin, lmed) - tone(L*.8)), 0., 1.);
     }
   }
+  if (uHasG == 1 && uHas == 1){   // fittings, ceiling and door were rendered in a white room: swap the white they picked up (mirror-like on chrome, soft on ceramic and paint) for the chosen tiles
+    vec3 gf = textureGrad(uGrefl, uv, gx, gy).rgb;
+    if (gf.r + gf.g + gf.b > .014){
+      vec3 dl = gf.r*(uTavg[0] - uGB)*uLmedA.x + (gf.g*(uTavg[1] - uGB) + gf.b*(uTavg[2] - uGB))*uLmedA.y;
+      vec3 li = untone(col); const vec3 LW = vec3(.2126, .7152, .0722); float l0 = max(dot(li, LW), 1e-4), gsum = gf.r + gf.g + gf.b;
+      vec3 hue = (gf.r*uTavg[0] + gf.g*uTavg[1] + gf.b*uTavg[2])/gsum; hue /= max(dot(hue, LW), .02);
+      float f = clamp(1. + dot(dl, LW)/l0, .3, 2.6);   // how much of this pixel's light survives the swap
+      col = tone(li*f*mix(vec3(1.), clamp(hue, .6, 1.5), clamp(1. - f, 0., 1.)*.5));
+    }
+  }
   if (uShw.w > 0.){   // the shower runs: fine falling threads of water under the rain head, three rings deep
     vec2 oc = uCam.xy - uShw.xy; float qa = dot(d.xy, d.xy), qb = dot(oc, d.xy); float acc = 0.;
     for (int r = 0; r < 3; r++){
@@ -276,11 +287,12 @@ export class Pano {
   async loadRoom(dir, at = (p) => p){
     const j = await (await fetch(at(dir + 'room.json'))).json();
     const big = !this.lite && j.baseHD && this.eng.maxTex >= j.baseHD[1] && !(navigator.connection && navigator.connection.saveData);   // the sharp picture where the device can hold it
-    const [base, mask, light, refl, wrefl] = await Promise.all([big ? j.baseHD[0] : 'base.jpg', 'mask.png', 'light.jpg', 'refl.jpg'].concat(j.walls ? ['wrefl.jpg'] : []).map(f => bitmap(at(dir + f))));
+    const [base, mask, light, refl, wrefl, grefl] = await Promise.all([big ? j.baseHD[0] : 'base.jpg', 'mask.png', 'light.jpg', 'refl.jpg'].concat(j.walls ? ['wrefl.jpg'] : []).concat(j.walls && j.grefl ? ['grefl.jpg'] : []).map(f => bitmap(at(dir + f))));
     const room = { j, base: this._tex(base, { mip: true, wrap: true }), mask: this._tex(mask, { mip: true, wrap: true, fmt: this.gl.R8 }), light: this._tex(light, { wrap: true }),
       refl: this._tex(refl, { mip: true, wrap: true }), rsz: [refl.width, refl.height] };
     if (wrefl){ room.wrefl = this._tex(wrefl, { mip: true, wrap: true }); room.wsz = [wrefl.width, wrefl.height]; if (!this.prog2) this.prog2 = this.eng._prog(VS, FS2); }
-    [base, mask, light, refl, wrefl].forEach(b => b && b.close && b.close());
+    if (grefl) room.grefl = this._tex(grefl, { mip: true, wrap: true });
+    [base, mask, light, refl, wrefl, grefl].forEach(b => b && b.close && b.close());
     this.room = room;
     if (this.firstRoom !== false){ this.yaw = (j.yaw || 0)*Math.PI/180; this.pitch = (j.pitch || -25)*Math.PI/180; this.firstRoom = false; }
     this.dirty = true; return room;
@@ -360,6 +372,7 @@ export class Pano {
     if (!this.dummy){ this.dummy = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.dummy); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, 1, 1, 1); }
     const S = [T.floor, T.wall, T.feature || T.wall], has = !!(S[0] && S[1]);
     gl.uniform1i(u.uHas, has ? 1 : 0);
+    bind(8, gl.TEXTURE_2D, r.grefl || r.light, 'uGrefl'); gl.uniform1i(u.uHasG, r.grefl ? 1 : 0); gl.uniform1f(u.uGB, j.gbase || .8);
     S.forEach((x, i) => bind(5 + i, gl.TEXTURE_2D_ARRAY, has ? x.tex : this.dummy, 'uT' + i));
     if (has){
       const fl = S[0], sw = j.long === 'x' ? 0 : 1, tw = sw ? fl.short : fl.long, th = sw ? fl.long : fl.short;
@@ -369,7 +382,7 @@ export class Pano {
       gl.uniform1i(u.uSwF, sw); gl.uniform1i(u.uFeat, feat);
       const fp = S.map(x => FINP[x.fin] || FINP.matt), WG = { hg: .5, gloss: .32, matt: 0 };
       gl.uniform2fv(u.uTsz, S.flatMap(x => [x.long, x.short])); gl.uniform1iv(u.uTn, S.map(x => x.n)); gl.uniform1iv(u.uTlay, S.map(x => (x.lay | 0) & 7));
-      gl.uniform1fv(u.uTj, S.map(x => x.joint)); gl.uniform3fv(u.uTg, S.flatMap(x => groutOf(x).map(toLin)));
+      gl.uniform1fv(u.uTj, S.map(x => x.joint)); gl.uniform3fv(u.uTg, S.flatMap(x => groutOf(x).map(toLin))); gl.uniform3fv(u.uTavg, S.flatMap(x => (x.avg || x.grout).map(toLin)));
       gl.uniform4fv(u.uTfin, fp.flatMap(f => [f.f0, f.fg, f.fmax, f.lod])); gl.uniform2fv(u.uTlh, fp.flatMap(f => [f.lip, f.hb])); gl.uniform1fv(u.uWg, S.map(x => WG[x.fin] || 0));
     }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

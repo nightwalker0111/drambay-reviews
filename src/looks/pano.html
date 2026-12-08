@@ -87,7 +87,7 @@ const DEALER = Q.get('dealer');   // a stockist's link: only the designs that st
 const ONE = Q.get('tile');   // a one-design link: only that tile
 const BATH = Q.get('space') === 'bath', EMBED = !!Q.get('embed');
 if (EMBED) $('load').remove();   // opened over the display hall: the hall stays on screen until this room is drawn
-const room = Q.get('room') || (BATH ? 'b360h' : 'p360b');
+const room = Q.get('room') || (BATH ? 'b360i' : 'p360b');
 const mine = (d) => (!ONE || d.code === ONE) && (DEALER ? (d.dealers || []).includes(DEALER) : d.site !== false) && d.faces && d.faces.length && MH[d.faces[0]];
 // the same rules as the display hall: living room = 600 x 1200 and 800 x 1600 floors; bathroom = any wall-and-floor tile, a decor tile only as the highlighter wall
 const fits = (d, slot) => mine(d) && !d.pair && (BATH ? (d.app === 'A' || (slot === 'floor' && d.app === 'T')) && !(slot !== 'feature' && decor(d))

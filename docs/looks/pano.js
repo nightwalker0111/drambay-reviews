@@ -112,7 +112,7 @@ out vec4 o;
 uniform vec2 uRes; uniform float uYaw, uPitch, uFoc;
 uniform vec3 uCam; uniform vec4 uRoom; uniform float uRH, uEV, uS, uGlare, uWP; uniform vec4 uMir;
 uniform vec2 uEvenA, uLmedA;                       // [floor, walls]
-uniform sampler2D uBase, uMask, uLight, uRefl, uWrefl, uGrefl; uniform vec2 uReflSz, uWreflSz; uniform int uHasG; uniform vec3 uTavg[3]; uniform float uGB;
+uniform sampler2D uBase, uMask, uLight, uRefl, uWrefl, uGrefl; uniform vec2 uReflSz, uWreflSz; uniform int uHasG; uniform vec3 uTavg[3]; uniform float uGB, uShd;
 uniform sampler2DArray uT0, uT1, uT2;              // floor, walls, highlighter wall
 uniform vec2 uTsz[3]; uniform int uTn[3], uTlay[3]; uniform float uTj[3], uWg[3]; uniform vec3 uTg[3]; uniform vec4 uTfin[3]; uniform vec2 uTlh[3];
 uniform vec2 uOffF; uniform vec4 uOffW; uniform int uSwF, uFeat, uHas; uniform vec4 uShw; uniform float uTime;
@@ -190,10 +190,14 @@ void main(){
       vec2 tuv = uvOn(id, p0, e), dx = uvOn(id, p0, d1) - tuv, dy = uvOn(id, p0, d2) - tuv;
       int s = id == 0 ? 0 : (id - 1 == uFeat ? 2 : 1); int k = id == 0 ? 0 : 1;
       float g; vec2 c; vec3 a = tileAlbedo(s, id == 0 && uSwF == 1, tuv, dx, dy, g, c);
-      vec3 L = dec(texture(uLight, uv).rgb);
+      vec3 L = dec(textureLod(uLight, uv, 0.).rgb);
       float lmed = uLmedA[k];
       float ll = max(dot(L, vec3(.2126, .7152, .0722)), 1e-4);
-      vec3 Le = mix(L, vec3(ll), .6) * pow(ll/lmed, uEvenA[k] - 1.);
+      // even out only the broad fall of light across a surface; the close shadows that fittings throw (under the vanity, behind the WC) stay at full depth
+      vec3 Lb = dec(textureLod(uLight, uv, 6.3).rgb); float lb = max(dot(Lb, vec3(.2126, .7152, .0722)), 1e-4);
+      float dt = ll/lb; float room = dot((uTavg[0] + uTavg[1] + uTavg[2])/3., vec3(.2126, .7152, .0722));   // darker tiles bounce less light back into shadows, so shadows go deeper
+      if (dt < 1.) dt = pow(dt, mix(1., 1. + (uShd - 1.)*clamp(1. - room/.8, 0., 1.), smoothstep(.98, .8, dt)));   // only real shadows deepen: faint ripples in the light stay as they are
+      vec3 Le = mix(L, vec3(ll), .6) / ll * lb * pow(lb/lmed, uEvenA[k] - 1.) * dt;
       vec3 lin = a*Le;
       if (id == 0){
         if (uTfin[0].z > 0. && !mir && d.z < -.002){
@@ -288,7 +292,7 @@ export class Pano {
     const j = await (await fetch(at(dir + 'room.json'))).json();
     const big = !this.lite && j.baseHD && this.eng.maxTex >= j.baseHD[1] && !(navigator.connection && navigator.connection.saveData);   // the sharp picture where the device can hold it
     const [base, mask, light, refl, wrefl, grefl] = await Promise.all([big ? j.baseHD[0] : 'base.jpg', 'mask.png', 'light.jpg', 'refl.jpg'].concat(j.walls ? ['wrefl.jpg'] : []).concat(j.walls && j.grefl ? ['grefl.jpg'] : []).map(f => bitmap(at(dir + f))));
-    const room = { j, base: this._tex(base, { mip: true, wrap: true }), mask: this._tex(mask, { mip: true, wrap: true, fmt: this.gl.R8 }), light: this._tex(light, { wrap: true }),
+    const room = { j, base: this._tex(base, { mip: true, wrap: true }), mask: this._tex(mask, { mip: true, wrap: true, fmt: this.gl.R8 }), light: this._tex(light, { wrap: true, mip: !!j.walls }),
       refl: this._tex(refl, { mip: true, wrap: true }), rsz: [refl.width, refl.height] };
     if (wrefl){ room.wrefl = this._tex(wrefl, { mip: true, wrap: true }); room.wsz = [wrefl.width, wrefl.height]; if (!this.prog2) this.prog2 = this.eng._prog(VS, FS2); }
     if (grefl) room.grefl = this._tex(grefl, { mip: true, wrap: true });
@@ -372,7 +376,7 @@ export class Pano {
     if (!this.dummy){ this.dummy = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.dummy); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, 1, 1, 1); }
     const S = [T.floor, T.wall, T.feature || T.wall], has = !!(S[0] && S[1]);
     gl.uniform1i(u.uHas, has ? 1 : 0);
-    bind(8, gl.TEXTURE_2D, r.grefl || r.light, 'uGrefl'); gl.uniform1i(u.uHasG, r.grefl ? 1 : 0); gl.uniform1f(u.uGB, j.gbase || .8);
+    bind(8, gl.TEXTURE_2D, r.grefl || r.light, 'uGrefl'); gl.uniform1i(u.uHasG, r.grefl ? 1 : 0); gl.uniform1f(u.uGB, j.gbase || .8); gl.uniform1f(u.uShd, j.shadow || 1);
     S.forEach((x, i) => bind(5 + i, gl.TEXTURE_2D_ARRAY, has ? x.tex : this.dummy, 'uT' + i));
     if (has){
       const fl = S[0], sw = j.long === 'x' ? 0 : 1, tw = sw ? fl.short : fl.long, th = sw ? fl.long : fl.short;

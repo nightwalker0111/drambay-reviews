@@ -364,7 +364,7 @@ function fail360(){ const was = !!$('p360'); if (history.state && history.state.
 // a bay's cover picture for a 360 room: one still view of that room with the bay's tiles (three views take turns, so the row does not repeat)
 async function still360(sp, S, w, h, n, put){
   if (!pstill) pstill = new Pano(null, { engine: eng });
-  const room = await (prooms[sp] || (prooms[sp] = pstill.loadRoom(`rooms/${P360[sp]}/`)));
+  const room = await (prooms[sp] || (prooms[sp] = pstill.loadRoom(`rooms/${P360[sp]}/`, asset, DATA)));
   const v = VIEWS[sp][n % VIEWS[sp].length], cv = pstill.still(room, S, Math.round(w), Math.round(h), v[0], v[1]); put(cv, cv.width, cv.height);
 }
 async function openViewer(c, soft, sp = 'bath'){

@@ -290,8 +290,8 @@ export class Pano {
     if (mip && this.eng.aniso) gl.texParameterf(gl.TEXTURE_2D, this.eng.aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     return t;
   }
-  async loadRoom(dir, at = (p) => p){
-    const j = await (await fetch(at(dir + 'room.json'))).json();
+  async loadRoom(dir, at = (p) => p, data = null){   // at: where a picture lives (Wix Media on drambay.com); data: lists packed into assets.js there
+    const j = (data && data[dir + 'room.json']) || await (await fetch(at(dir + 'room.json'))).json();
     const big = !this.lite && j.baseHD && this.eng.maxTex >= j.baseHD[1] && !(navigator.connection && navigator.connection.saveData);   // the sharp picture where the device can hold it
     const [base, mask, light, refl, wrefl, grefl] = await Promise.all([big ? j.baseHD[0] : 'base.jpg', 'mask.png', 'light.jpg', 'refl.jpg'].concat(j.walls ? ['wrefl.jpg'] : []).concat(j.walls && j.grefl ? ['grefl.jpg'] : []).map(f => bitmap(at(dir + f))));
     const room = { j, base: this._tex(base, { mip: true, wrap: true }), mask: this._tex(mask, { mip: true, wrap: true, fmt: this.gl.R8 }), light: this._tex(light, { wrap: true, mip: !!j.walls }),

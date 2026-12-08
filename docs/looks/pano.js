@@ -9,6 +9,10 @@ const FINP = {   // finish: f0, grazing gain, max, blur (mip levels); lip = tile
   gloss: { f0: .045, fg: .36, fmax: .22, lod: 2.5, lip: .0022, hb: .06 },
   matt:  { f0: 0,   fg: 0,   fmax: 0,   lod: 0,   lip: 0,     hb: 0 },   // Bhavya 07-12: matt takes sunlight but mirrors nothing, no props, no walls
 };
+// Grout in the 360 rooms is matched to the tile, the way a fitter would pick it: a shade deeper on a light tile, a shade lighter on a dark one.
+// (The older contrast rule drew near-black lines on white tiles: Bhavya 08-12.) A design with its own grout colour keeps it.
+const groutOf = (S) => { if (S.design && S.design.grout) return S.grout; const a = S.avg || S.grout, l = (a[0] + a[1] + a[2])/3;
+  return a.map(v => l > 128 ? v*.8 : v + (255 - v)*.2); };
 const toLin = v => { v /= 255; return v <= .04045 ? v/12.92 : Math.pow((v+.055)/1.055, 2.4); };
 
 const VS = `#version 300 es
@@ -365,7 +369,7 @@ export class Pano {
       gl.uniform1i(u.uSwF, sw); gl.uniform1i(u.uFeat, feat);
       const fp = S.map(x => FINP[x.fin] || FINP.matt), WG = { hg: .5, gloss: .32, matt: 0 };
       gl.uniform2fv(u.uTsz, S.flatMap(x => [x.long, x.short])); gl.uniform1iv(u.uTn, S.map(x => x.n)); gl.uniform1iv(u.uTlay, S.map(x => (x.lay | 0) & 7));
-      gl.uniform1fv(u.uTj, S.map(x => x.joint)); gl.uniform3fv(u.uTg, S.flatMap(x => x.grout.map(toLin)));
+      gl.uniform1fv(u.uTj, S.map(x => x.joint)); gl.uniform3fv(u.uTg, S.flatMap(x => groutOf(x).map(toLin)));
       gl.uniform4fv(u.uTfin, fp.flatMap(f => [f.f0, f.fg, f.fmax, f.lod])); gl.uniform2fv(u.uTlh, fp.flatMap(f => [f.lip, f.hb])); gl.uniform1fv(u.uWg, S.map(x => WG[x.fin] || 0));
     }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -389,7 +393,7 @@ export class Pano {
       const sw = j.long === 'x' ? 0 : 1; const tw = sw ? S.short : S.long, th = sw ? S.long : S.short;
       const off = [Engine.startOff(j.room[1] - j.room[0], tw, S.joint), Engine.startOff(j.room[3] - j.room[2], th, S.joint)];
       gl.uniform2f(u.uTsz, S.long, S.short); gl.uniform1i(u.uTn, S.n); gl.uniform1i(u.uSw, sw); gl.uniform1i(u.uTlay, (S.lay | 0) & 7);
-      gl.uniform1f(u.uTj, S.joint); gl.uniform3f(u.uTg, ...S.grout.map(toLin)); gl.uniform2f(u.uOff, off[0], off[1]);
+      gl.uniform1f(u.uTj, S.joint); gl.uniform3f(u.uTg, ...groutOf(S).map(toLin)); gl.uniform2f(u.uOff, off[0], off[1]);
       const f = FINP[S.fin] || FINP.matt; gl.uniform4f(u.uTfin, f.f0, f.fg, f.fmax, f.lod); gl.uniform2f(u.uTlh, f.lip, f.hb);
     }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

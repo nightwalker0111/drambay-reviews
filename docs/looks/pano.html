@@ -45,6 +45,19 @@ html, body { margin: 0; height: 100%; background: var(--night); color: #fff; fon
 .strip::-webkit-scrollbar { display: none; }
 .strip button { flex: 0 0 auto; width: 58px; height: 58px; border-radius: 10px; border: 2px solid transparent; padding: 0; background: #333 center/cover; scroll-snap-align: start; }
 .strip button[aria-current="true"] { border-color: #fff; box-shadow: 0 0 0 2px var(--red); }
+.top, .bottom { transition: opacity .3s ease; }
+body.bare .top, body.bare .bottom { opacity: 0; pointer-events: none; }
+body.bare .top * , body.bare .bottom * { pointer-events: none; }
+.slots .chip { display: inline-flex; align-items: center; gap: 8px; padding-left: 5px; }
+.slots .chip i { width: 26px; height: 26px; border-radius: 50%; background: #555 center/cover; box-shadow: 0 0 0 1px rgba(255,255,255,.5); }
+.slots .chip.ico { padding: 0; width: 36px; justify-content: center; margin-left: auto; }
+.slots .chip.ico svg { width: 16px; height: 16px; }
+.ask { flex: 0 0 auto; margin-left: auto; display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--red); color: #fff; font: 600 13.5px var(--text); }
+.ask svg { width: 17px; height: 17px; }
+.count { margin-left: 0; }
+.msg { position: fixed; inset: 0; display: none; place-items: center; text-align: center; padding: 32px; background: var(--night); font-size: 15px; line-height: 1.5; }
+.msg button { margin-top: 16px; height: 40px; padding: 0 18px; border-radius: 999px; border: 1px solid rgba(255,255,255,.5); background: none; color: #fff; font: 500 14px var(--text); }
+@media (max-height: 520px) { .name b { font-size: 17px; } .strip button { width: 44px; height: 44px; } .bottom { padding-top: 12px; } .tools { padding-bottom: 6px; } }
 .hint { position: fixed; left: 50%; top: 44%; transform: translate(-50%, -50%); background: rgba(22,25,26,.55); padding: 10px 16px; border-radius: 999px; font-size: 13.5px; pointer-events: none; transition: opacity .6s; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .load { position: fixed; inset: 0; display: grid; place-items: center; background: var(--night); transition: opacity .5s; }
 .load img { width: 46px; height: 46px; animation: p 1.4s ease-in-out infinite; }
@@ -54,11 +67,12 @@ html, body { margin: 0; height: 100%; background: var(--night); color: #fff; fon
 <body>
 <div id="view"></div>
 <div class="top"><button class="back" id="back" aria-label="Back to the display"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><img src="d-logo.png" alt=""><div><b id="ttl">Living room</b><small>Look all the way round</small></div><button class="pill" id="gyro" aria-pressed="false">Move phone</button></div>
-<div class="hint" id="hint">Drag to look round · pinch to zoom</div>
-<div class="bottom"><div class="name"><div><b id="nm"></b><span id="mt"></span></div><span class="count" id="count"></span></div>
+<div class="hint" id="hint">Drag to look round · tap for a clear view</div>
+<div class="bottom"><div class="name"><div><b id="nm"></b><span id="mt"></span></div><span class="count" id="count"></span><button class="ask" id="ask" aria-label="Ask about these tiles on WhatsApp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.8a8.400 8.400 0 0 1-12.300 7.400L3.500 20.500l1.300-4.500A8.400 8.400 0 1 1 20.500 11.800z"/></svg>Ask</button></div>
 <div class="tools slots" id="slots" style="display:none"></div>
 <div class="tools" id="tools"><label class="find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="Search" autocomplete="off" enterkeyhint="search" aria-label="Search by design name"></label></div>
 <div class="strip" id="strip"></div><div class="none" id="none">No design matches. Clear a filter</div></div>
+<div class="msg" id="msg"><div><span id="msgt"></span><br><button id="msgb">Try again</button></div></div>
 <div class="load" id="load"><img src="d-logo.png" alt="Loading"></div>
 <script type="module">
 import { Pano } from './pano.js';
@@ -73,28 +87,40 @@ const DEALER = Q.get('dealer');   // a stockist's link: only the designs that st
 const ONE = Q.get('tile');   // a one-design link: only that tile
 const BATH = Q.get('space') === 'bath', EMBED = !!Q.get('embed');
 if (EMBED) $('load').remove();   // opened over the display hall: the hall stays on screen until this room is drawn
-const room = Q.get('room') || (BATH ? 'b360c' : 'p360b');
+const room = Q.get('room') || (BATH ? 'b360d' : 'p360b');
 const mine = (d) => (!ONE || d.code === ONE) && (DEALER ? (d.dealers || []).includes(DEALER) : d.site !== false) && d.faces && d.faces.length && MH[d.faces[0]];
 // the same rules as the display hall: living room = 600 x 1200 and 800 x 1600 floors; bathroom = any wall-and-floor tile, a decor tile only as the highlighter wall
 const fits = (d, slot) => mine(d) && !d.pair && (BATH ? (d.app === 'A' || (slot === 'floor' && d.app === 'T')) && !(slot !== 'feature' && decor(d))
   : d.app === 'A' && !decor(d) && (sizeOf(d) === '600 x 1200' || sizeOf(d) === '800 x 1600'));
-const SLOTS = BATH ? [['wall', 'Walls'], ['floor', 'Floor'], ['feature', 'Highlighter wall']] : [['floor', 'Floor']];
+const SLOTS = BATH ? [['wall', 'Walls'], ['floor', 'Floor'], ['feature', 'Highlighter']] : [['floor', 'Floor']];
 const DEF = { floor: 'DRB-6012-053', wall: 'DRB-6012-003', feature: 'DRB-6012-012' };
 const FIN = { polished: 'Polished', mirror: 'High gloss', matt: 'Matt' };
 const finOf = (d) => d.finish === 'mirror' ? 'High gloss' : d.finish === 'polished' ? 'Glossy' : 'Matt';
 if (BATH){ document.title = '360 bathroom · Drambay'; $('ttl').textContent = 'Bathroom'; }
-const pano = window.pano = new Pano($('view'));
+const fail = (t) => { if (EMBED){ parent.postMessage('p360-fail', location.origin); return; } $('msgt').textContent = t; $('msg').style.display = 'grid'; const l = $('load'); if (l) l.remove(); };
+$('msgb').onclick = () => location.reload();
+let pano; try { pano = window.pano = new Pano($('view'), { lite: !!Q.get('lite') }); } catch (e) { fail('This device cannot draw the 360 room. Please open it in a current browser'); throw e; }
+// the phone took the picture memory back: open again once with the lighter room picture
+pano.onLost = () => { if (Q.get('lite')) return fail('The room could not stay open on this device'); const p = new URLSearchParams(location.search); p.set('lite', '1'); location.replace('?' + p); };
+pano.onTap = () => document.body.classList.toggle('bare');
 const state = {}; let slot = SLOTS[0][0], list = [];
 const F = { size: '', fin: '', q: '' };
 function url(){
   const p = new URLSearchParams(); if (BATH) p.set('space', 'bath');
   if (BATH){ for (const [k] of SLOTS) p.set(k, state[k].code); } else p.set('pick', state.floor.code);
-  if (DEALER) p.set('dealer', DEALER); if (ONE) p.set('tile', ONE); if (Q.get('back')) p.set('back', '1'); if (EMBED) p.set('embed', '1'); if (Q.get('room')) p.set('room', room);
+  if (DEALER) p.set('dealer', DEALER); if (ONE) p.set('tile', ONE); if (Q.get('back')) p.set('back', '1'); if (EMBED) p.set('embed', '1'); if (Q.get('room')) p.set('room', room); if (Q.get('lite')) p.set('lite', '1');
   history.replaceState(null, '', '?' + p);
 }
 function label(){ const d = state[slot]; $('nm').textContent = d.name; $('mt').textContent = `${d.finishEn || FIN[d.finish] || ''} · ${d.size[0]} x ${d.size[1]} mm`;
   [...$('strip').children].forEach(b => b.setAttribute('aria-current', b.dataset.c === d.code)); }
-async function pick(d, k = slot){ state[k] = d; if (k === slot) label(); url(); await pano.setDesign(d, (n) => face(n, 1536), k); }
+let note = 0;
+function say(t){ const el = $('hint'); el.textContent = t; el.style.opacity = 1; clearTimeout(note); note = setTimeout(() => { el.style.opacity = 0; }, 3200); }
+function swatches(){ [...$('slots').querySelectorAll('.chip[data-s]')].forEach(b => { const d = state[b.dataset.s]; if (d) b.firstChild.style.backgroundImage = `url("${face(d.faces[0], 160)}")`; }); }
+async function pick(d, k = slot){
+  const was = state[k]; state[k] = d; if (k === slot) label(); swatches(); url();
+  try { await pano.setDesign(d, (n) => face(n, 1536), k); }
+  catch (e) { if (state[k] === d && was && was !== d){ state[k] = was; if (k === slot) label(); swatches(); url(); say('That tile did not load. Check your connection'); } else if (!was) throw e; }
+}
 function build(){
   list = designs.filter(d => fits(d, slot)); $('strip').replaceChildren(); [...$('tools').querySelectorAll('.chip,.sep')].forEach(x => x.remove()); F.size = F.fin = F.q = ''; $('q').value = '';
   list.forEach(d => { const b = document.createElement('button'); b.dataset.c = d.code; b.title = d.name; b.setAttribute('aria-label', d.name); b.style.backgroundImage = `url("${face(d.faces[0], 160)}")`; b.onclick = () => pick(d); $('strip').appendChild(b); });
@@ -105,7 +131,7 @@ function build(){
   const sep = () => { const i = document.createElement('i'); i.className = 'sep'; $('tools').appendChild(i); };
   if (fins.length > 1){ fins.forEach(f => chip(f, 'fin', f)); if (sizes.length > 1) sep(); }
   if (sizes.length > 1) sizes.forEach(z => chip(z, 'size', z));
-  [...$('slots').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.s === slot));
+  [...$('slots').querySelectorAll('.chip[data-s]')].forEach(b => b.setAttribute('aria-pressed', b.dataset.s === slot));
   apply(); if (state[slot]){ label(); $('strip').querySelector('[aria-current="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }
 }
 function apply(){
@@ -114,24 +140,33 @@ function apply(){
     const ok = (!F.size || sizeOf(d) === F.size) && (!F.fin || finOf(d) === F.fin) && (!q || d.name.toLowerCase().includes(q) || d.code.toLowerCase().includes(q));
     b.hidden = !ok; b.style.display = ok ? '' : 'none'; if (ok) n++; });
   [...$('tools').querySelectorAll('.chip')].forEach(b => b.setAttribute('aria-pressed', F[b.dataset.k] === b.dataset.v));
-  $('count').textContent = n === list.length ? `${n} designs` : `${n} of ${list.length}`;
+  $('count').textContent = n === list.length ? '' : `${n} of ${list.length}`;
   $('none').style.display = n ? 'none' : 'block'; $('strip').style.display = n && !ONE ? '' : 'none'; $('strip').scrollLeft = 0;
 }
 $('q').addEventListener('input', (e) => { F.q = e.target.value; apply(); });
 $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter'){ const b = [...$('strip').children].find(x => !x.hidden); if (b) b.click(); e.target.blur(); } });
 if (SLOTS.length > 1){ $('slots').style.display = 'flex';
-  SLOTS.forEach(([k, t]) => { const b = document.createElement('button'); b.className = 'chip'; b.dataset.s = k; b.textContent = t; b.onclick = () => { slot = k; build(); }; $('slots').appendChild(b); }); }
+  SLOTS.forEach(([k, t]) => { const b = document.createElement('button'); b.className = 'chip'; b.dataset.s = k; b.append(document.createElement('i'), t); b.onclick = () => { slot = k; build(); }; $('slots').appendChild(b); });
+  // three rows of buttons hid too much of a small room: search and filters open from one button
+  const f = document.createElement('button'); f.className = 'chip ico'; f.setAttribute('aria-label', 'Search and filter'); f.setAttribute('aria-pressed', 'false'); f.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
+  f.onclick = () => { const on = $('tools').style.display === 'none'; $('tools').style.display = on ? 'flex' : 'none'; f.setAttribute('aria-pressed', on); if (on) $('q').focus(); }; $('slots').appendChild(f); $('tools').style.display = 'none'; }
 // first tiles: the ones the link names, else the hall's usual start; a one-design or stockist link falls back to what it holds
 const by = (c) => designs.find(d => d.code === c);
 for (const [k] of SLOTS){ const want = by(Q.get(k) || (k === 'floor' || BATH ? Q.get('pick') : '') || '') , def = by(DEF[k]);
   state[k] = want && fits(want, k) ? want : def && fits(def, k) ? def : designs.find(d => fits(d, k)) || designs.find(d => d.site !== false && !d.pair && d.app === 'A' && MH[(d.faces || [])[0]] && !decor(d)); }
-build();
-await Promise.all([pano.loadRoom(`rooms/${room}/`), ...SLOTS.map(([k]) => pick(state[k], k))]);
+build(); swatches();
+try { await Promise.all([pano.loadRoom(`rooms/${room}/`), ...SLOTS.map(([k]) => pick(state[k], k))]); }
+catch (e) { fail('The room did not load. Check your connection'); throw e; }
+$('ask').onclick = () => {
+  const line = (d) => `${d.name} (${d.code}, ${d.size[0]} x ${d.size[1]} mm)`;
+  const t = `Hi Drambay, I liked this ${BATH ? 'bathroom' : 'living room floor'} in the 360 display.\n${SLOTS.map(([k, n]) => (BATH ? (n === 'Highlighter' ? 'Highlighter wall' : n) + ': ' : '') + line(state[k])).join('\n')}\nPlease share details.`;
+  window.open(`https://wa.me/919501034545?text=${encodeURIComponent(t)}`, '_blank', 'noopener');
+};
 if (Q.get('yaw')){ pano.yaw = +Q.get('yaw')*Math.PI/180; pano.pitch = +(Q.get('pitch') || -15)*Math.PI/180; pano.auto = false; pano.dirty = true; }
 $('strip').querySelector('[aria-current="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 if (EMBED){ await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); parent.postMessage('p360-ready', location.origin); } else { $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 600); }
 if (Q.get('back')){ $('back').style.display = 'grid'; $('back').onclick = () => { if (EMBED){ parent.postMessage('p360-close', location.origin); return; } location.href = `./?walk=1${BATH ? '' : '&space=living'}${DEALER ? '&dealer=' + DEALER : ''}${ONE ? '&tile=' + ONE : ''}`; }; }
-if (ONE){ $('tools').style.display = 'none'; $('strip').style.display = 'none'; $('slots').style.display = 'none'; }
+if (ONE){ $('tools').style.display = 'none'; $('strip').style.display = 'none'; $('slots').style.display = 'none'; $('none').style.display = 'none'; }
 const hide = () => { $('hint').style.opacity = 0; }; setTimeout(hide, 4500); $('view').addEventListener('pointerdown', hide, { once: true });
 $('gyro').onclick = async () => {
   const on = $('gyro').getAttribute('aria-pressed') !== 'true';

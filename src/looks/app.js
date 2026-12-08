@@ -341,7 +341,7 @@ function wholeBtn(room){
 }
 
 // v33 (test link, Bhavya 08-12): the 360 room opens over the hall and fades in once it is drawn: no black screen in between. The hall stays as it was underneath.
-const P360 = { living: 'p360b', bath: 'b360c' };
+const P360 = { living: 'p360b', bath: 'b360d' };
 const VIEWS = { bath: [[178, -10], [-118, -12], [48, -16]], living: [[-68, -24], [22, -22], [150, -24]] };
 let pstill = null, v360 = -1; const prooms = {};
 function open360(url){
@@ -349,13 +349,18 @@ function open360(url){
   f = document.createElement('iframe'); f.id = 'p360'; f.title = '360 room'; f.allow = 'accelerometer; gyroscope; magnetometer';
   f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:40;opacity:0;pointer-events:none;transition:opacity .4s ease;background:transparent';
   const sp = /space=bath/.test(url) ? 'bath' : 'living', v = v360 >= 0 ? VIEWS[sp][v360 % VIEWS[sp].length] : null; v360 = -1;   // open looking the way the bay's cover looks
-  f.src = url + '&embed=1' + (v ? `&yaw=${v[0]}&pitch=${v[1]}` : ''); document.body.appendChild(f); document.body.classList.add('opening360'); toast('Opening the 360 room');
+  f.src = url + '&embed=1' + (v ? `&yaw=${v[0]}&pitch=${v[1]}` : '');
+  clearTimeout(open360.t); open360.t = setTimeout(() => { if ($('p360') === f && f.style.opacity !== '1') fail360(); }, 25000);
+  if (!(history.state && history.state.p360)) history.pushState({ p360: 1 }, '');   /* the phone's own back button closes the room, it does not leave the display */ document.body.appendChild(f); document.body.classList.add('opening360'); toast('Opening the 360 room');
 }
 window.addEventListener('message', (e) => {
   if (e.origin !== location.origin) return; const f = $('p360'); if (!f) return;
   if (e.data === 'p360-ready'){ f.style.opacity = 1; f.style.pointerEvents = 'auto'; document.body.classList.remove('opening360'); }
-  if (e.data === 'p360-close'){ f.style.opacity = 0; f.style.pointerEvents = 'none'; setTimeout(() => f.remove(), 420); }
+  if (e.data === 'p360-close'){ if (history.state && history.state.p360) history.back(); else close360(); }
+  if (e.data === 'p360-fail') fail360();
 });
+function close360(){ const f = $('p360'); if (!f) return; clearTimeout(open360.t); f.id = ''; f.style.opacity = 0; f.style.pointerEvents = 'none'; document.body.classList.remove('opening360'); setTimeout(() => f.remove(), 420); if (hallOn && hall) hall.resume(); }   // the hall glides back out of the bay, as it does after any room
+function fail360(){ const was = !!$('p360'); if (history.state && history.state.p360) history.back(); else close360(); if (was) toast('The 360 room did not open. Check your connection and try again.'); }
 // a bay's cover picture for a 360 room: one still view of that room with the bay's tiles (three views take turns, so the row does not repeat)
 async function still360(sp, S, w, h, n, put){
   if (!pstill) pstill = new Pano(null, { engine: eng });
@@ -945,7 +950,7 @@ async function start(){
   else if (Q.has('walk')) openHall();
 }
 $('close').onclick = () => closeViewer();
-addEventListener('popstate', () => { if (skipPop){ skipPop = false; return; } if (zm){ closeZoom(true); return; } if (open) closeViewer(true); else closeHall(true); });
+addEventListener('popstate', () => { if (skipPop){ skipPop = false; return; } if ($('p360')){ close360(); return; } if (zm){ closeZoom(true); return; } if (open) closeViewer(true); else closeHall(true); });
 $('walk').onclick = openHall; $('hclose').onclick = () => hallHome ? leave() : closeHall(); $('hprev').onclick = () => hall.turn(-1); $('hnext').onclick = () => hall.turn(1); $('hstep').onclick = () => hall.enter(hall.active); $('hshuffle').onclick = hallSurprise;
 $('hspace').onclick = () => { if (!oneList) spaceMenu($('hmenu').hidden); }; $('hallcv').addEventListener('pointerdown', () => spaceMenu(false));
 $('prev').onclick = () => go(-1); $('next').onclick = () => go(1);

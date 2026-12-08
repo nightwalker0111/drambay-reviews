@@ -224,7 +224,7 @@ void main(){
         float t = (-qb + (i == 0 ? -sq : sq))/qa; if (t <= 0.) continue; vec3 P = uCam + d*t; if (P.z < 0. || P.z > uShw.z) continue;
         float n = 26. - float(r)*7., an = atan(P.y - uShw.y, P.x - uShw.x)/(2.*PI)*n, id = floor(an) + float(r)*31. + float(i)*57.;
         float fx = abs(fract(an) - .5), wpx = max(fwidth(an), 1e-4);
-        float line = smoothstep(.10 + wpx, .10 - wpx*.5 - .02, fx + h21(vec2(id, 3.))*.25);
+        float wd = .07; float line = smoothstep(wd + wpx, wd - wpx*.5 - .015, fx + h21(vec2(id, 3.))*.28) * clamp(t/1400., .45, 1.);   // threads close to the eye are fainter, never a bright band
         float ph = P.z/420. + uTime*(2.6 + h21(vec2(id, 9.))*.9) + h21(vec2(id, 1.))*9.;
         float dash = smoothstep(.0, .25, fract(ph)) * smoothstep(1., .55, fract(ph));
         acc += line*dash*(.5 + .5*h21(vec2(id, 5.)));
@@ -232,7 +232,7 @@ void main(){
     }
     float sp = 0.;   // a soft splash haze where the water lands
     if (d.z < -.01){ float t = uCam.z/-d.z; vec2 P = uCam.xy + d.xy*t; float rr = length(P - uShw.xy)/uShw.w; sp = smoothstep(1.9, .2, rr)*(.5 + .5*h21(floor(P/9.) + floor(uTime*14.))); }
-    col = clamp(col + vec3(.86, .92, 1.)*(min(acc, 1.6)*.2 + sp*.07), 0., 1.);
+    col = clamp(col + vec3(.86, .92, 1.)*(min(acc, 1.4)*.19 + sp*.06), 0., 1.);
   }
   o = vec4(col, 1.);
 }`;
@@ -248,7 +248,8 @@ export class Pano {
     this.eng = opts.engine || new Engine(); const gl = this.gl = this.eng.gl;
     this.canvas = this.eng.canvas; this.off = !host;
     if (host){ host.appendChild(this.canvas); this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block'; }
-    this.prog = this.eng._prog(VS, FS); this.prog2 = null; this.sets = {};
+    this.prog = this.eng._prog(VS, FS); this.prog2 = null; this.sets = {}; this._tok = {}; this._want = {}; this.lite = !!opts.lite; this.eng.maxSets = Math.max(this.eng.maxSets || 7, 9);
+    this.eng.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; if (this.onLost) this.onLost(); });
     this.yaw = 0; this.pitch = -.45; this.hfov = 1.25; this.vy = 0; this.vp = 0;
     this.room = null; this.set = null; this.dirty = true; this.auto = opts.auto !== false; this.t0 = performance.now();
     if (this.off) return;   // no screen of its own: only still() pictures, drawn on the engine's canvas (the hall's bay covers)
@@ -258,7 +259,8 @@ export class Pano {
   _tex(bmp, { mip = false, wrap = false, fmt } = {}){
     const gl = this.gl, t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, fmt || gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+    if (fmt === gl.R8) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, bmp);   // a one-channel picture: a quarter of the memory
+    else gl.texImage2D(gl.TEXTURE_2D, 0, fmt || gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
     if (mip) gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -269,9 +271,9 @@ export class Pano {
   }
   async loadRoom(dir, at = (p) => p){
     const j = await (await fetch(at(dir + 'room.json'))).json();
-    const big = j.baseHD && this.eng.maxTex >= j.baseHD[1] && !(navigator.connection && navigator.connection.saveData);   // the sharp picture where the device can hold it
+    const big = !this.lite && j.baseHD && this.eng.maxTex >= j.baseHD[1] && !(navigator.connection && navigator.connection.saveData);   // the sharp picture where the device can hold it
     const [base, mask, light, refl, wrefl] = await Promise.all([big ? j.baseHD[0] : 'base.jpg', 'mask.png', 'light.jpg', 'refl.jpg'].concat(j.walls ? ['wrefl.jpg'] : []).map(f => bitmap(at(dir + f))));
-    const room = { j, base: this._tex(base, { mip: true, wrap: true }), mask: this._tex(mask, { mip: true, wrap: true }), light: this._tex(light, { wrap: true }),
+    const room = { j, base: this._tex(base, { mip: true, wrap: true }), mask: this._tex(mask, { mip: true, wrap: true, fmt: this.gl.R8 }), light: this._tex(light, { wrap: true }),
       refl: this._tex(refl, { mip: true, wrap: true }), rsz: [refl.width, refl.height] };
     if (wrefl){ room.wrefl = this._tex(wrefl, { mip: true, wrap: true }); room.wsz = [wrefl.width, wrefl.height]; if (!this.prog2) this.prog2 = this.eng._prog(VS, FS2); }
     [base, mask, light, refl, wrefl].forEach(b => b && b.close && b.close());
@@ -279,7 +281,17 @@ export class Pano {
     if (this.firstRoom !== false){ this.yaw = (j.yaw || 0)*Math.PI/180; this.pitch = (j.pitch || -25)*Math.PI/180; this.firstRoom = false; }
     this.dirty = true; return room;
   }
-  async setDesign(design, urlOf, slot = 'floor'){ const S = await this.eng.loadSet(design, urlOf); this.sets[slot] = S; if (slot === 'floor') this.set = S; this.dirty = true; return S; }
+  // The engine keeps only a few tile pictures in memory and drops the oldest. The ones on show are moved to the front of that queue first,
+  // so a long run of changes never drops a tile that is still on a wall (that drew black walls: stress test 08-12).
+  _keep(){ const m = this.eng.sets, ks = [...Object.values(this.sets).map(S => S && S.design.code), ...Object.values(this._want)];   // on show, or chosen and still loading
+    for (const k of ks) if (k && m.has(k)){ const v = m.get(k); m.delete(k); m.set(k, v); } }
+  async setDesign(design, urlOf, slot = 'floor'){
+    const my = this._tok[slot] = (this._tok[slot] || 0) + 1; this._want[slot] = design.code; this._urlOf = urlOf;
+    this._keep(); let S = await this.eng.loadSet(design, urlOf);
+    if (!this.gl.isTexture(S.tex)){ this.eng.sets.delete(design.code); this._keep(); S = await this.eng.loadSet(design, urlOf); }
+    if (my !== this._tok[slot]) return null;   // a newer choice for this slot was made while this one loaded: the newest one wins
+    this.sets[slot] = S; if (slot === 'floor') this.set = S; this.dirty = true; return S;
+  }
   _resize(){
     const r = this.host ? this.host.getBoundingClientRect() : this.canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -287,9 +299,9 @@ export class Pano {
     if (this.canvas.width !== w || this.canvas.height !== h){ this.canvas.width = w; this.canvas.height = h; this.dirty = true; }
   }
   _input(){
-    const c = this.canvas, pts = new Map(); let last = 0, pinch = 0, f0 = 0;
+    const c = this.canvas, pts = new Map(); let last = 0, pinch = 0, f0 = 0, tap = null;
     const stop = () => { this.auto = false; };
-    c.addEventListener('pointerdown', (e) => { c.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); stop(); this.vy = this.vp = 0; last = performance.now();
+    c.addEventListener('pointerdown', (e) => { tap = pts.size ? null : { x: e.clientX, y: e.clientY, t: performance.now() }; c.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); stop(); this.vy = this.vp = 0; last = performance.now();
       if (pts.size === 2){ const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0]-b[0], a[1]-b[1]); f0 = this.hfov; } });
     c.addEventListener('pointermove', (e) => {
       if (!pts.has(e.pointerId)) return; const p = pts.get(e.pointerId); const dx = e.clientX - p[0], dy = e.clientY - p[1]; pts.set(e.pointerId, [e.clientX, e.clientY]);
@@ -297,7 +309,8 @@ export class Pano {
       const k = (this.hfov / this.canvas.clientWidth) * 1.0, now = performance.now(), dt = Math.max(1, now - last); last = now;
       this.yaw += dx*k; this.pitch += dy*k; this.vy = dx*k/dt; this.vp = dy*k/dt; this._clamp(); this.dirty = true;
     });
-    const up = (e) => { pts.delete(e.pointerId); if (performance.now() - last > 80) this.vy = this.vp = 0; pinch = 0; };
+    const up = (e) => { pts.delete(e.pointerId); if (performance.now() - last > 80) this.vy = this.vp = 0; pinch = 0;
+      if (e.type === 'pointerup' && tap && performance.now() - tap.t < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 8 && this.onTap) this.onTap(); tap = null; };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
     c.addEventListener('wheel', (e) => { e.preventDefault(); stop(); this.hfov = Math.min(1.9, Math.max(.6, this.hfov*Math.exp(e.deltaY*.001))); this.dirty = true; }, { passive: false });
   }
@@ -317,7 +330,9 @@ export class Pano {
     if (this.auto && this.room && (this.set || this.sets.wall) && now - this.t0 > 900){ this.yaw += dt*.00009; this.dirty = true; }   // a slow look round until the first touch
     if (Math.abs(this.vy) + Math.abs(this.vp) > 1e-5){ this.yaw += this.vy*dt; this.pitch += this.vp*dt; const k = Math.pow(.94, dt/16); this.vy *= k; this.vp *= k; this._clamp(); this.dirty = true; }
     if (this.room && this.room.j.shower && this.shower !== false && this.sets.wall) this.dirty = true;   // running water
-    if (!this.dirty || !this.room) return; this.dirty = false; this.draw();
+    if (!this.dirty || !this.room || this.lost) return; this.dirty = false;
+    for (const k in this.sets){ const S = this.sets[k]; if (S && !this.gl.isTexture(S.tex) && this._urlOf && !this._heal){ this._heal = true; this.eng.sets.delete(S.design.code); this.setDesign(S.design, this._urlOf, k).finally(() => { this._heal = false; }); return; } }   // a tile picture went missing: fetch it again before drawing
+    this.draw();
   }
   // one still picture of a room, w x h px, looking along yaw/pitch (degrees). Returns the engine's canvas: copy it before the next draw.
   still(room, sets, w, h, yaw, pitch){

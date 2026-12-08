@@ -168,11 +168,12 @@ if (SET){ pano.setRows = [3, 5]; for (const p of SET.pieces) state[SLOT_OF[p.k]]
 build(); swatches();
 try { await Promise.all([pano.loadRoom(`rooms/${room}/`), SET ? useSet(SET) : Promise.all(SLOTS.map(([k]) => pick(state[k], k)))]); }
 catch (e) { fail('The room did not load. Check your connection'); throw e; }
-$('ask').onclick = () => {
+if (!DEALER && !ONE) $('ask').onclick = () => {
   const line = (d) => `${d.name} (${d.code}, ${d.size[0]} x ${d.size[1]} mm)`;
   const t = SET ? `Hi Drambay, I liked ${SET.name} (wall and floor set) in the 360 display.\n${SET.pieces.map(p => `${p.label}: ${p.code}`).join('\n')}\nPlease share details.` : `Hi Drambay, I liked this ${BATH ? 'bathroom' : 'living room floor'} in the 360 display.\n${SLOTS.map(([k, n]) => (BATH ? (n === 'Highlighter' ? 'Highlighter wall' : n) + ': ' : '') + line(state[k])).join('\n')}\nPlease share details.`;
   window.open(`https://wa.me/919501034545?text=${encodeURIComponent(t)}`, '_blank', 'noopener');
 };
+if (DEALER || ONE) $('ask').remove();   // a stockist's or godown's link carries no enquiry button (Bhavya 08-12): the customer is theirs. The one-design scan link never had one (18-11)
 if (Q.get('yaw')){ pano.yaw = +Q.get('yaw')*Math.PI/180; pano.pitch = +(Q.get('pitch') || -15)*Math.PI/180; pano.auto = false; pano.dirty = true; }
 $('strip').querySelector('[aria-current="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 if (EMBED){ await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); parent.postMessage('p360-ready', location.origin); } else { $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 600); }

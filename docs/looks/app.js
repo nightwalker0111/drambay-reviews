@@ -339,6 +339,8 @@ function wholeBtn(room){
   b.querySelector('span').textContent = whole ? 'Fill screen' : 'Whole room'; b.setAttribute('aria-pressed', whole && !b.hidden ? 'true' : 'false');
 }
 async function openViewer(c, soft, sp = 'bath'){
+  // v31 (test link, Bhavya 08-12: "the living room is fine"): the living room opens as the true 360 room, with this visitor's tile on the floor
+  if (sp === 'living' && fstate.living){ location.href = `pano.html?pick=${encodeURIComponent(fstate.living)}${DEALER ? '&dealer=' + DEALER : ''}${ONE ? '&tile=' + encodeURIComponent(ONE) : ''}&back=1`; return; }
   vspace = sp; $('viewer').classList.toggle('fo', floorOnly() || kit()); $('viewer').classList.toggle('st', inSet()); drawPicks();
   $('viewer').classList.toggle('fadein', !!soft);
   $('frame').replaceChildren(c.photo ? pcv : eng.canvas); $('viewer').classList.remove('bare'); $('viewer').classList.add('on'); document.body.style.overflow = 'hidden';

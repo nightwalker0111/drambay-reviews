@@ -341,7 +341,7 @@ function wholeBtn(room){
 }
 
 // v33 (test link, Bhavya 08-12): the 360 room opens over the hall and fades in once it is drawn: no black screen in between. The hall stays as it was underneath.
-const P360 = { living: 'p360b', bath: 'b360d' };
+const P360 = { living: 'p360b', bath: 'b360e' };
 const VIEWS = { bath: [[178, -10], [-118, -12], [48, -16]], living: [[-68, -24], [22, -22], [150, -24]] };
 let pstill = null, v360 = -1; const prooms = {};
 function open360(url){

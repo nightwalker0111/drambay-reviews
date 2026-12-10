@@ -345,11 +345,12 @@ const P360 = { living: 'p360b', bath: 'b360j' };
 const VIEWS = { bath: [[178, -10], [-118, -12], [48, -16]], living: [[-68, -24], [22, -22], [150, -24]] };
 let pstill = null, v360 = -1; const prooms = {};
 function open360(url){
-  let f = $('p360'); if (f) f.remove();
+  let f = $('p360'); if (f && f.dataset.u === url && performance.now() - (+f.dataset.t) < 4000) return;   // the same room asked for twice in a row (a second tap while it opens): keep the one that is loading, do not start it again
+  if (f) f.remove();
   f = document.createElement('iframe'); f.id = 'p360'; f.title = '360 room'; f.allow = 'accelerometer; gyroscope; magnetometer';
   f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:40;opacity:0;pointer-events:none;transition:opacity .4s ease;background:transparent';
   const sp = /space=bath|[?&]set=/.test(url) ? 'bath' : 'living', v = v360 >= 0 ? VIEWS[sp][v360 % VIEWS[sp].length] : null; v360 = -1;   // open looking the way the bay's cover looks
-  f.src = url + '&embed=1' + (v ? `&yaw=${v[0]}&pitch=${v[1]}` : '');
+  f.dataset.u = url; f.dataset.t = performance.now(); f.src = url + '&embed=1' + (v ? `&yaw=${v[0]}&pitch=${v[1]}` : '');
   clearTimeout(open360.t); open360.t = setTimeout(() => { if ($('p360') === f && f.style.opacity !== '1') fail360(); }, 25000);
   if (!(history.state && history.state.p360)) history.pushState({ p360: 1 }, '');   /* the phone's own back button closes the room, it does not leave the display */ document.body.appendChild(f); document.body.classList.add('opening360'); toast('Opening the 360 room');
 }
@@ -363,7 +364,7 @@ function close360(){ const f = $('p360'); if (!f) return; clearTimeout(open360.t
 function fail360(){ const was = !!$('p360'); if (history.state && history.state.p360) history.back(); else close360(); if (was) toast('The 360 room did not open. Check your connection and try again.'); }
 // a bay's cover picture for a 360 room: one still view of that room with the bay's tiles (three views take turns, so the row does not repeat)
 async function still360(sp, S, w, h, n, put){
-  if (!pstill) pstill = new Pano(null, { engine: eng });
+  if (!pstill) pstill = new Pano(null, { engine: eng, lite: true });   // bay covers are small: the lighter room picture, so the display and the 360 room do not both hold the big one (a phone then reloaded the room: Bhavya 10-12)
   const room = await (prooms[sp] || (prooms[sp] = pstill.loadRoom(`rooms/${P360[sp]}/`, asset, DATA)));
   const v = VIEWS[sp][n % VIEWS[sp].length], cv = pstill.still(room, S, Math.round(w), Math.round(h), v[0], v[1]); put(cv, cv.width, cv.height);
 }

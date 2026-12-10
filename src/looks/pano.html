@@ -104,9 +104,10 @@ const finOf = (d) => d.finish === 'mirror' ? 'High gloss' : d.finish === 'polish
 if (BATH){ document.title = '360 bathroom · Drambay'; $('ttl').textContent = 'Bathroom'; }
 const fail = (t) => { if (EMBED){ parent.postMessage('p360-fail', location.origin); return; } $('msgt').textContent = t; $('msg').style.display = 'grid'; const l = $('load'); if (l) l.remove(); };
 $('msgb').onclick = () => location.reload();
-let pano; try { pano = window.pano = new Pano($('view'), { lite: !!Q.get('lite') }); } catch (e) { fail('This device cannot draw the 360 room. Please open it in a current browser'); throw e; }
+let LITE = false; try { LITE = sessionStorage.getItem('p360lite') === '1'; } catch (e) {}   // this phone already ran out of picture memory once in this visit: open the lighter room at once, never load twice again
+let pano; try { pano = window.pano = new Pano($('view'), { lite: !!Q.get('lite') || LITE }); } catch (e) { fail('This device cannot draw the 360 room. Please open it in a current browser'); throw e; }
 // the phone took the picture memory back: open again once with the lighter room picture
-pano.onLost = () => { if (Q.get('lite')) return fail('The room could not stay open on this device'); const p = new URLSearchParams(location.search); p.set('lite', '1'); location.replace('?' + p); };
+pano.onLost = () => { try { sessionStorage.setItem('p360lite', '1'); } catch (e) {} if (Q.get('lite')) return fail('The room could not stay open on this device'); const p = new URLSearchParams(location.search); p.set('lite', '1'); location.replace('?' + p); };
 pano.onTap = () => document.body.classList.toggle('bare');
 const state = {}; let slot = SLOTS[0][0], list = [];
 const F = { size: '', fin: '', q: '' };

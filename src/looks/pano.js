@@ -115,6 +115,7 @@ uniform vec2 uEvenA, uLmedA;                       // [floor, walls]
 uniform sampler2D uBase, uMask, uLight, uRefl, uWrefl, uGrefl; uniform vec2 uReflSz, uWreflSz; uniform int uHasG; uniform vec3 uTavg[3]; uniform float uGB, uShd;
 uniform sampler2DArray uT0, uT1, uT2, uT3;         // floor, walls, highlighter wall, and in a wall-tile set the dark tile
 uniform vec3 uSetR;                                // a wall-tile set: on, how many dark rows stand on the floor, which row is the highlighter
+uniform vec4 uLay;                                 // a concept look (base + decor pair): mode 1 band (one decor row on every wall), 2 strip (one decor column on one wall), 3 one whole wall in decor; y = row or column, z = wall
 uniform vec2 uTsz[4]; uniform int uTn[4], uTlay[4]; uniform float uTj[4], uWg[4]; uniform vec3 uTg[4]; uniform vec4 uTfin[4]; uniform vec2 uTlh[4];
 uniform vec2 uOffF; uniform vec4 uOffW; uniform int uSwF, uFeat, uHas; uniform vec4 uShw; uniform float uTime;
 const float PI = 3.14159265;
@@ -191,7 +192,14 @@ void main(){
       vec2 tuv = uvOn(id, p0, e), dx = uvOn(id, p0, d1) - tuv, dy = uvOn(id, p0, d2) - tuv;
       int s = id == 0 ? 0 : (id - 1 == uFeat ? 2 : 1); int k = id == 0 ? 0 : 1;
       if (uSetR.x > .5 && id > 0){ float row = floor(tuv.y/(uTsz[1].y + uTj[1])); s = row < uSetR.y ? 3 : (row == uSetR.z ? 2 : 1); }   // a set: dark rows against the floor, one highlighter row, light above
-      float g; vec2 c; vec3 a = tileAlbedo(s, id == 0 && uSwF == 1, tuv, dx, dy, g, c);
+      bool rot = false;
+      if (uLay.x > .5 && id > 0){ s = 1; int w = id - 1;   // a concept look: base everywhere, the decor only where the layout puts it
+        if (uLay.x < 1.5){ if (floor(tuv.y/(uTsz[1].y + uTj[1])) == uLay.y) s = 2; }   // band: one row of decor at the height the layout names, round every wall
+        else if (w == int(uLay.z + .5)){
+          if (uLay.x > 2.5) s = 2;   // the whole wall in decor
+          else { float sw0 = uLay.y - (uTsz[2].y + uTj[2])*.5; if (tuv.x >= sw0 && tuv.x < sw0 + uTsz[2].y + uTj[2]){ s = 2; rot = true; tuv.x -= sw0; } }   // strip: one column of decor stood upright, floor to ceiling
+        } }
+      float g; vec2 c; vec3 a = tileAlbedo(s, (id == 0 && uSwF == 1) || rot, tuv, dx, dy, g, c);
       vec3 L = dec(textureLod(uLight, uv, 0.).rgb);
       float lmed = uLmedA[k];
       float ll = max(dot(L, vec3(.2126, .7152, .0722)), 1e-4);
@@ -379,6 +387,7 @@ export class Pano {
     const sr = this.setRows || j.setRows, set = sr && T.dark && T.feature ? sr : null;   // a wall-tile set is laid in rows
     const S = [T.floor, T.wall, T.feature || T.wall, T.dark || T.wall], has = !!(S[0] && S[1]);
     gl.uniform3f(u.uSetR, set ? 1 : 0, set ? set[0] : 0, set ? set[1] : 0);
+    const lay = this.layout && T.feature ? this.layout : null; gl.uniform4f(u.uLay, lay ? lay[0] : 0, lay ? lay[1] : 0, lay ? lay[2] : 0, 0);
     gl.uniform1i(u.uHas, has ? 1 : 0);
     bind(9, gl.TEXTURE_2D, r.grefl || r.light, 'uGrefl'); gl.uniform1i(u.uHasG, r.grefl ? 1 : 0); gl.uniform1f(u.uGB, j.gbase || .8); gl.uniform1f(u.uShd, j.shadow || 1);
     S.forEach((x, i) => bind(5 + i, gl.TEXTURE_2D_ARRAY, has ? x.tex : this.dummy, 'uT' + i));

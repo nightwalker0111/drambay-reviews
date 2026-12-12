@@ -7,7 +7,7 @@ const ROOMS = ['r7', 'r3', 'r6'];
 /* the display hall's four spaces. Bathrooms choose floor, walls and feature wall; the kitchen chooses the island's slab and the floor; the other two are floors only */
 const SPACES = {
   bath:   { name: 'Bathrooms', rooms: ROOMS },
-  kitchen: { name: 'Kitchen', rooms: ['k1', 'k2'], kit: true, first: 'DRB-8024-001' },
+  kitchen: { name: 'Kitchen', rooms: ['k3'], kit: true, first: 'DRB-8024-001', back: 'DRB-6060-029' },      // v3.91 (Bhavya 12-12): one hero kitchen, floor + slab + backsplash
   living: { name: 'Living room', rooms: ['l3'], floorOnly: true, first: 'DRB-6012-003' },
   out:    { name: 'Terrace and parking', rooms: ['t1', 'p1', 'b1', 'p2'], floorOnly: true, first: 'DRB-5050-001+DRB-5050-002' },
   sets:   { name: 'Wall-tile sets', rooms: [], sets: true },
@@ -61,7 +61,7 @@ const PICK = Q.get('pick');                  // a link from a design's own page:
 for (const e of document.querySelectorAll('img[data-asset]')) e.src = asset(e.dataset.asset);
 const $ = (id) => document.getElementById(id);
 const SLOTS = [['floor', 'Floor'], ['wall', 'Walls'], ['feature', 'Highlighter wall']];
-const KSLOTS = [['slab', 'Slab'], ['floor', 'Floor']];
+const KSLOTS = [['slab', 'Slab'], ['back', 'Backsplash'], ['floor', 'Floor']];
 const DEFAULTS = { floor: 'DRB-6012-053', wall: 'DRB-6012-003', feature: 'DRB-6012-012' };
 const FIN = { polished: 'Glossy', mirror: 'High Gloss', natural: 'Matt', textured: 'Textured' };
 const STILL = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -93,6 +93,7 @@ const roomsFor = (d, sp) => SPACES[sp].rooms.filter(id => sp !== 'out' || roomFi
 const isSlab = (d) => d.app === 'X' && sizeOf(d) === '800 x 2400' && !!(d.faces && d.faces.length && MH_ok(d));
 const fitsIn = (sp, d, slot) => sp === 'bath' ? fits(d, slot)
   : sp === 'out' && isPat(d) ? !!(d.faces && d.faces.length && MH_ok(d))
+  : sp === 'kitchen' && slot === 'back' ? isSlab(d) || (!d.pair && !d.also && !!(d.faces && d.faces.length && MH_ok(d)) && (d.app === 'A' || d.app === 'T'))      // backsplash: any wall or floor tile (decor and the 2x2 carvings too) or a slab
   : sp === 'kitchen' && slot !== 'floor' ? isSlab(d)
   : !!(d.faces && d.faces.length && MH_ok(d) && !decor(d)) && (sp === 'out' ? (d.app === 'K' || d.app === 'T') && !d.half : d.app === 'A' && !d.pair && (sizeOf(d) === '600 x 1200' || sizeOf(d) === '800 x 1600'));
 // the floor laid under a slab when nobody has chosen one: a clear step in tone from the slab (a light floor under a dark slab, a grey one under a white slab)
@@ -147,6 +148,7 @@ function load(){
   const sl = byCode(Q.get('slab') || ks.slab), kf = byCode(ks.floor);
   kstate.slab = sl && isSlab(sl) ? sl.code : firstIn('kitchen', SPACES.kitchen.first);
   kstate.floor = kf && fitsIn('kitchen', kf, 'floor') ? kf.code : ((kstate.slab && floorFor(byCode(kstate.slab))) || {}).code;
+  const kb = byCode(Q.get('back') || ks.back); kstate.back = kb && fitsIn('kitchen', kb, 'back') ? kb.code : (designs.find(d => d.code === SPACES.kitchen.back && fitsIn('kitchen', d, 'back')) || designs.find(d => fitsIn('kitchen', d, 'back')) || {}).code;
 }
 
 function drawPicks(){
@@ -175,7 +177,7 @@ function changed(){ save(); drawPicks(); if (open) { dirty = true; navs(); drawV
 
 async function sets(sp = 'bath'){
   if (SPACES[sp].floorOnly){ const s = await eng.loadSet(byCode(fstate[sp]), full); return { floor: s, wall: s, feature: s }; }
-  if (SPACES[sp].kit){ const [floor, slab] = await Promise.all([eng.loadSet(byCode(kstate.floor), full), eng.loadSet(byCode(kstate.slab), full)]); return { floor, wall: slab, feature: slab }; }      // the island's top, end and edge are the slab
+  if (SPACES[sp].kit){ const [floor, slab] = await Promise.all([eng.loadSet(byCode(kstate.floor), full), eng.loadSet(byCode(kstate.slab), full)]); const bk = byCode(kstate.back) ? await eng.loadSet(byCode(kstate.back), full) : slab; return { floor, wall: slab, feature: bk }; }      // the counter's top and edge are the slab, the strip under the cabinets is the backsplash
   const [floor, wall, feature] = await Promise.all(['floor', 'wall', 'feature'].map(k => eng.loadSet(byCode(state[k]), full)));
   return { floor, wall, feature };
 }
@@ -223,7 +225,7 @@ const liveOf = (room) => !STILL && !!room.j.live && Object.keys(room.j.live).len
 
 function placeFrame(){ const f = $('frame'); f.style.transform = `translate(calc(-50% + ${fx.dx + (open ? open.ox || 0 : 0)}px), calc(-50% + ${open ? open.oy : 0}px))`; f.style.opacity = fx.op; }
 // where a room's subject sits (across, down; 0 to 1): the part that stays on screen when the screen crops the picture. The upright kitchens need it: a sideways screen shows under half their height.
-const FOCUS = { k1: [.75, .68], k2: [.5, .6] };
+const FOCUS = { k1: [.75, .68], k2: [.5, .6], k3: [.68, .55] };      // k3: starts on the counter, more room to look LEFT (the floor) than right (Bhavya 12-12)
 function setFrame(dx, op){ fx.dx = dx; fx.op = op; placeFrame(); }
 // every screen, held either way: the room always covers the whole screen (Bhavya 19-11: "full screen pictures that cover whole of my screen").
 // What the screen crops away is reached by looking round (drag, or move the phone).
@@ -491,9 +493,9 @@ const FLOORS = {
             ['DRB-6060-028', 'p2'], ['DRB-6060-035', 'b1'], ['DRB-6060-033', 'p2'], ['DRB-6060-022-D', 'b1'], ['DRB-6060-030', 'p2'], ['DRB-6060-032', 'b1']],
 };
 // the kitchen's bays: [the slab on show, the floor under it, kitchen]. Each of the 11 slabs once, the first one again in the other kitchen.
-const KBAYS = [['DRB-8024-001', 'DRB-6012-003', 'k1'], ['DRB-8024-005', 'DRB-6012-053', 'k2'], ['DRB-8024-004', 'DRB-6012-016', 'k1'], ['DRB-8024-003', 'DRB-6012-060', 'k2'],
-  ['DRB-8024-006', 'DRB-6012-042', 'k1'], ['DRB-8024-009', 'DRB-6012-012', 'k2'], ['DRB-8024-007', 'DRB-6012-026', 'k1'], ['DRB-8024-002', 'DRB-6012-025', 'k2'],
-  ['DRB-8024-010', 'DRB-6012-005', 'k1'], ['DRB-8024-008', 'DRB-6012-007', 'k2'], ['DRB-8024-011', 'DRB-6012-021', 'k1'], ['DRB-8024-001', 'DRB-6012-015', 'k2']];
+const KBAYS = [['DRB-8024-001', 'DRB-6012-003', 'k3'], ['DRB-8024-005', 'DRB-6012-053', 'k3'], ['DRB-8024-004', 'DRB-6012-016', 'k3'], ['DRB-8024-003', 'DRB-6012-060', 'k3'],
+  ['DRB-8024-006', 'DRB-6012-042', 'k3'], ['DRB-8024-009', 'DRB-6012-012', 'k3'], ['DRB-8024-007', 'DRB-6012-026', 'k3'], ['DRB-8024-002', 'DRB-6012-025', 'k3'],
+  ['DRB-8024-010', 'DRB-6012-005', 'k3'], ['DRB-8024-008', 'DRB-6012-007', 'k3'], ['DRB-8024-011', 'DRB-6012-021', 'k3'], ['DRB-8024-001', 'DRB-6012-015', 'k3']];
 let hall = null, hallOn = false, skipPop = false;
 function jointOf(t){            // same joint rule as the rooms: light tile dark joint, beige tile brown joint, dark tile light joint
   if (!t) return [94, 92, 92]; const [L, a, b] = t;
@@ -503,7 +505,8 @@ function jointOf(t){            // same joint rule as the rooms: light tile dark
 }
 const bayOf = ([w, f, x, base]) => { const d = byCode(w); return { design: d, name: d.name, meta: `${FIN[d.finish] || d.finishEn}  ·  ${d.size[0]} x ${d.size[1]} mm`, joint: jointOf(TONE[d.code]), combo: { wall: w, floor: f, feature: x }, base, focusY: base === 'r7' ? .62 : .5 }; };
 const floorBay = ([f, base]) => { const d = byCode(f); return { design: d, name: d.name, meta: `${FIN[d.finish] || d.finishEn}  ·  ${d.size[0]} x ${d.size[1]} mm`, joint: jointOf(TONE[d.code]), combo: { floor: f }, base, focusY: .5 }; };
-const kitBay = ([sl, f, base]) => { const d = byCode(sl); return { design: d, name: d.name, meta: `${FIN[d.finish] || d.finishEn}  ·  ${d.size[0]} x ${d.size[1]} mm`, joint: jointOf(TONE[d.code]), combo: { floor: f, wall: sl, feature: sl }, base, sp: 'kitchen', focusY: base === 'k1' ? .8 : .72 }; };
+const KBACK = ['DRB-6060-029', 'DRB-6060-027'];      // the hall's kitchen bays take turns with these backsplashes
+const kitBay = ([sl, f, base], i) => { const d = byCode(sl), bk = [kstate.back, ...KBACK].filter(c => byCode(c) && fitsIn('kitchen', byCode(c), 'back')), back = i === undefined ? bk[0] : (bk.slice(1).length ? bk.slice(1)[i % bk.slice(1).length] : bk[0]); return { design: d, name: d.name, meta: `${FIN[d.finish] || d.finishEn}  ·  ${d.size[0]} x ${d.size[1]} mm`, joint: jointOf(TONE[d.code]), combo: { floor: f, wall: sl, feature: back || sl }, base, sp: 'kitchen', focusY: .6 }; };
 // the twelve bays of a space (a design that cannot be shown is replaced by the next one that can, so the ring always has twelve)
 function hallRows(sp){
   if (SPACES[sp].sets) return setRows();
@@ -550,7 +553,7 @@ function hallSurprise(){
     // the kitchen: the slabs in a new order, each over another floor that stands a clear step away from it in tone
     const slabs = mix(designs.filter(d => fitsIn(hspace, d))), floors = designs.filter(d => fitsIn(hspace, d, 'floor') && T(d)), L = (d) => (T(d) || [60])[0]; if (!slabs.length || !floors.length) return;
     if (slabs.length > 1 && slabs[0].code === bays[hall.active % bays.length].design.code) slabs.push(slabs.shift());
-    bays = Array.from({ length: 12 }, (_, i) => { const sl = slabs[i % slabs.length], far = floors.filter(d => Math.abs(L(d) - L(sl)) >= 30), src = far.length ? far : floors; return kitBay([sl.code, src[Math.floor(Math.random() * src.length)].code, SPACES[hspace].rooms[i % 2]]); });
+    bays = Array.from({ length: 12 }, (_, i) => { const sl = slabs[i % slabs.length], far = floors.filter(d => Math.abs(L(d) - L(sl)) >= 30), src = far.length ? far : floors; return kitBay([sl.code, src[Math.floor(Math.random() * src.length)].code, SPACES[hspace].rooms[i % SPACES[hspace].rooms.length]], i); });
     hall.spin(); setTimeout(() => { hall.setBays(bays); hcount(hall.active); }, STILL ? 0 : 330); $('hshuffle').classList.toggle('spin'); return;
   }
   if (hspace !== 'bath'){
@@ -601,7 +604,7 @@ function buildHall(){
       const b = bays[i]; v360 = i;
       if (oneList){ openViewer(oneList[i % oneList.length], true, b.sp); return; }
       if (b.sp === 'sets'){ cset = setOf(b.combo.set); openViewer(photoRoom(cset, b.combo.photo), true, 'sets'); return; }      // one-design link: every bay is this tile in one of its rooms
-      if (b.sp === 'kitchen'){ kstate.slab = b.combo.wall; kstate.floor = b.combo.floor; save(); openViewer(roomOf(b.base), true, 'kitchen'); return; }
+      if (b.sp === 'kitchen'){ kstate.slab = b.combo.wall; kstate.floor = b.combo.floor; if (b.combo.feature !== b.combo.wall) kstate.back = b.combo.feature; save(); openViewer(roomOf(b.base), true, 'kitchen'); return; }
       if (b.combo.wall){ Object.assign(state, b.combo); save(); openViewer(cards.find(c => c.id === b.base), true); }
       else { fstate[hspace] = b.combo.floor; save(); openViewer(roomOf(b.base), true, hspace); }
     },
@@ -750,7 +753,9 @@ function kitSurprise(){
   const cur = byCode(kstate.slab), slabs = designs.filter(d => fitsIn(vspace, d) && d.code !== cur.code); if (!slabs.length) return;
   const flip = slabs.filter(d => (L(d) >= 50) !== (L(cur) >= 50)), slab = pick(flip.length ? flip : slabs);
   const floors = designs.filter(d => fitsIn(vspace, d, 'floor') && TONE[d.code] && d.code !== kstate.floor), far = floors.filter(d => Math.abs(L(d) - L(slab)) >= 30);
-  kstate.slab = slab.code; if (floors.length) kstate.floor = pick(far.length ? far : floors).code; changed();
+  const backs = designs.filter(d => fitsIn(vspace, d, 'back') && !isSlab(d) && TONE[d.code] && d.code !== kstate.back);      // and a backsplash: a decor tile half the time
+  const dec = backs.filter(decor), calm = backs.filter(d => !decor(d));
+  kstate.slab = slab.code; if (floors.length) kstate.floor = pick(far.length ? far : floors).code; const bp = Math.random() < .5 && dec.length ? dec : calm.length ? calm : backs; if (bp.length) kstate.back = pick(bp).code; changed();
 }
 /* ---------- surprise me: a new combination that follows a simple colour rule ---------- */
 function surprise(){
@@ -785,7 +790,7 @@ function drawChips(){
 const fitP = (d) => fitsIn(pickSpace, d, pickSlot);      // terrace and parking: every floor is offered; a tile that does not suit the room on show opens in one of its own rooms (choose)
 function openPicker(slot){
   pickSpace = open ? vspace : 'bath'; pickSlot = slot; sizeF = 'all'; finF = 'all'; pairF = 'all'; $('q').value = '';
-  $('sheetTitle').textContent = { floor: 'Floor tile', wall: 'Wall tile', feature: 'Highlighter wall tile', slab: 'Kitchen slab' }[slot];
+  $('sheetTitle').textContent = { floor: 'Floor tile', wall: 'Wall tile', feature: 'Highlighter wall tile', slab: 'Kitchen slab', back: 'Backsplash tile' }[slot];
   drawChips(); drawList(); $('sheet').classList.add('on'); $('list').scrollTop = 0;
 }
 function drawList(){
@@ -919,7 +924,7 @@ function pickRoom(code){
   if (!d.pair && fits(d, 'floor') && fits(d, 'wall')){ for (const [k] of SLOTS) state[k] = d.code; return { c: cards[0], sp: 'bath' }; }
   if (fitsIn('living', d)){ fstate.living = d.code; return { c: roomOf('l3'), sp: 'living' }; }
   if (fitsIn('out', d)){ fstate.out = d.code; return { c: roomOf(roomsFor(d, 'out')[0]), sp: 'out' }; }
-  if (isSlab(d)){ const f = floorFor(d); if (!f) return null; kstate.slab = d.code; kstate.floor = f.code; return { c: roomOf('k1'), sp: 'kitchen' }; }
+  if (isSlab(d)){ const f = floorFor(d); if (!f) return null; kstate.slab = d.code; kstate.floor = f.code; return { c: roomOf('k3'), sp: 'kitchen' }; }
   return null;
 }
 async function start(){
@@ -930,6 +935,7 @@ async function start(){
   if (DEALER && !ONE) designs = designs.filter(d => (d.dealers || []).includes(DEALER));      // a dealer's link: his designs only
   if (DEALER){ for (const d of designs) if (d.aka && d.aka[DEALER]) d.name = d.aka[DEALER].replace(/\b(DK|LT)$/, (m) => m[0] + m[1].toLowerCase()); }      // and under his own names (Lalit: Acacia 90 Dk / Lt)
   else if (!ONE) designs = designs.filter(d => d.site !== false);      // designs that are not on drambay.com (dealer-only, or taken off the site) are never offered here; a one-design link can still open one
+  for (const d of designs) if (d.app === 'X' && d.finish !== 'mirror') d.finish = 'polished';      // v3.91 (Bhavya 12-12): every slab is glossy and reflects light; Black High Gloss stays the mirror
   addPairs(); addPatterns(); load(); drawPicks(); await buildGrid();
   if (ONE){ await startOne(); return; }
   if (DEALER){      // the display hall is this link's home: no Drambay catalogue behind it

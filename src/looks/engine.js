@@ -279,6 +279,11 @@ function srgb2lab(r, g, b){
 }
 // joint colour rule (light tile: dark grey, beige: brown, dark: grey, dark brown: ivory)
 export function groutFor(rgb){
+  const g = groutRule(rgb), L = srgb2lab(...rgb)[0], Lg = srgb2lab(...g)[0];
+  if (Math.abs(Lg - L) >= 18) return g;
+  return L < 50 ? [168, 166, 162] : [62, 60, 60];      // v3.95 (Bhavya 12-12, 4023D backsplash): a joint the same tone as the tile is invisible, so take one that shows
+}
+function groutRule(rgb){
   const [L, a, b] = srgb2lab(...rgb);
   if (L < 35 && b > 4) return [190, 182, 168];
   if (L < 35) return [126, 128, 128];
@@ -488,7 +493,7 @@ export class Engine {
       if (u.uPatch){ const pc = (S[0].lay & 8) && j.patch ? (j.patch[S[0].long] || []).slice(0, 3) : []; gl.uniform4fv(u.uPatch, fl([0, 1, 2].map(i => pc[i] || [0, 0, 0, 0]))); gl.uniform1i(u.uNpatch, pc.length); }
       gl.uniform1fv(u.uTj, new Float32Array(S.map(T => T.joint)));
       if (u.uTg) gl.uniform3fv(u.uTg, fl(S.map(T => T.grout.map(toLin))));
-      if (u.uTfin) gl.uniform4fv(u.uTfin, fl(S.map(T => { const f = FIN[T.fin]; return [f.f0, f.fg, f.fmax, f.lod]; })));
+      if (u.uTfin){ const rk = j.reflK || [1, 1, 1]; gl.uniform4fv(u.uTfin, fl(S.map((T, i) => { const f = FIN[T.fin], k = rk[i] == null ? 1 : rk[i]; return [f.f0*k, f.fg*k, f.fmax*k, f.lod*(k < 1 ? 1.35 : 1)]; }))); }      // room.json reflK: reflection strength per slot (floor, wall, feature); k5 slab 0.45 (Bhavya 12-12: the backsplash's reflection hid the slab)
       if (u.uTlh) gl.uniform2fv(u.uTlh, fl(S.map(T => [FIN[T.fin].lip, FIN[T.fin].hb])));
       gl.uniform1f(u.uRef, j.ref); gl.uniform1f(u.uShoulder, j.shoulder || .72); gl.uniform1f(u.uTime, on ? t : 0); gl.uniform1f(u.uPx, 1/scale);
       const wn = live.window; gl.uniform4f(u.uWin, wn ? wn[0] : 0, wn ? wn[1] : 0, wn ? wn[2] : 1, on && wn ? wn[3] : 0);

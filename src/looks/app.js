@@ -7,7 +7,7 @@ const ROOMS = ['r7', 'r3', 'r6'];
 /* the display hall's four spaces. Bathrooms choose floor, walls and feature wall; the kitchen chooses the island's slab and the floor; the other two are floors only */
 const SPACES = {
   bath:   { name: 'Bathrooms', rooms: ROOMS },
-  kitchen: { name: 'Kitchen', rooms: ['k3'], kit: true, first: 'DRB-8024-001', back: 'DRB-6060-029' },      // v3.91 (Bhavya 12-12): one hero kitchen, floor + slab + backsplash
+  kitchen: { name: 'Kitchen', rooms: ['k4'], kit: true, first: 'DRB-8024-001', back: 'DRB-6060-029' },      // v3.91 (Bhavya 12-12): one hero kitchen, floor + slab + backsplash
   living: { name: 'Living room', rooms: ['l3'], floorOnly: true, first: 'DRB-6012-003' },
   out:    { name: 'Terrace and parking', rooms: ['t1', 'p1', 'b1', 'p2'], floorOnly: true, first: 'DRB-5050-001+DRB-5050-002' },
   sets:   { name: 'Wall-tile sets', rooms: [], sets: true },
@@ -225,7 +225,7 @@ const liveOf = (room) => !STILL && !!room.j.live && Object.keys(room.j.live).len
 
 function placeFrame(){ const f = $('frame'); f.style.transform = `translate(calc(-50% + ${fx.dx + (open ? open.ox || 0 : 0)}px), calc(-50% + ${open ? open.oy : 0}px))`; f.style.opacity = fx.op; }
 // where a room's subject sits (across, down; 0 to 1): the part that stays on screen when the screen crops the picture. The upright kitchens need it: a sideways screen shows under half their height.
-const FOCUS = { k1: [.75, .68], k2: [.5, .6], k3: [.68, .55] };      // k3: starts on the counter, more room to look LEFT (the floor) than right (Bhavya 12-12)
+const FOCUS = { k1: [.75, .68], k2: [.5, .6], k3: [.68, .55], k4: [.76, .55] };      // k3/k4: starts on the counter; k4 = k3 widened left, so looking LEFT shows the whole floor (Bhavya 12-12)
 function setFrame(dx, op){ fx.dx = dx; fx.op = op; placeFrame(); }
 // every screen, held either way: the room always covers the whole screen (Bhavya 19-11: "full screen pictures that cover whole of my screen").
 // What the screen crops away is reached by looking round (drag, or move the phone).
@@ -233,6 +233,7 @@ function setFrame(dx, op){ fx.dx = dx; fx.op = op; placeFrame(); }
 let whole = false;
 function fitOf(room){
   const st = $('stage'), a = st.clientWidth / room.j.W, b = st.clientHeight / room.j.H;
+  if (room.j.landWhole && st.clientWidth > st.clientHeight) return Math.min(a, b);      // v3.92 k3 (Bhavya 12-12): on a laptop the hero kitchen shows whole, floor included
   const tall = room.j.H > room.j.W && st.clientWidth > st.clientHeight;      // v3.86: an upright room on a laptop is shown whole (filled, it is a strip of floor)
   return (whole && room.j.wide) || tall ? Math.min(a, b) : Math.max(a, b);
 }
@@ -493,9 +494,9 @@ const FLOORS = {
             ['DRB-6060-028', 'p2'], ['DRB-6060-035', 'b1'], ['DRB-6060-033', 'p2'], ['DRB-6060-022-D', 'b1'], ['DRB-6060-030', 'p2'], ['DRB-6060-032', 'b1']],
 };
 // the kitchen's bays: [the slab on show, the floor under it, kitchen]. Each of the 11 slabs once, the first one again in the other kitchen.
-const KBAYS = [['DRB-8024-001', 'DRB-6012-003', 'k3'], ['DRB-8024-005', 'DRB-6012-053', 'k3'], ['DRB-8024-004', 'DRB-6012-016', 'k3'], ['DRB-8024-003', 'DRB-6012-060', 'k3'],
-  ['DRB-8024-006', 'DRB-6012-042', 'k3'], ['DRB-8024-009', 'DRB-6012-012', 'k3'], ['DRB-8024-007', 'DRB-6012-026', 'k3'], ['DRB-8024-002', 'DRB-6012-025', 'k3'],
-  ['DRB-8024-010', 'DRB-6012-005', 'k3'], ['DRB-8024-008', 'DRB-6012-007', 'k3'], ['DRB-8024-011', 'DRB-6012-021', 'k3'], ['DRB-8024-001', 'DRB-6012-015', 'k3']];
+const KBAYS = [['DRB-8024-001', 'DRB-6012-003', 'k4'], ['DRB-8024-005', 'DRB-6012-053', 'k4'], ['DRB-8024-004', 'DRB-6012-016', 'k4'], ['DRB-8024-003', 'DRB-6012-060', 'k4'],
+  ['DRB-8024-006', 'DRB-6012-042', 'k4'], ['DRB-8024-009', 'DRB-6012-012', 'k4'], ['DRB-8024-007', 'DRB-6012-026', 'k4'], ['DRB-8024-002', 'DRB-6012-025', 'k4'],
+  ['DRB-8024-010', 'DRB-6012-005', 'k4'], ['DRB-8024-008', 'DRB-6012-007', 'k4'], ['DRB-8024-011', 'DRB-6012-021', 'k4'], ['DRB-8024-001', 'DRB-6012-015', 'k4']];
 let hall = null, hallOn = false, skipPop = false;
 function jointOf(t){            // same joint rule as the rooms: light tile dark joint, beige tile brown joint, dark tile light joint
   if (!t) return [94, 92, 92]; const [L, a, b] = t;
@@ -924,7 +925,7 @@ function pickRoom(code){
   if (!d.pair && fits(d, 'floor') && fits(d, 'wall')){ for (const [k] of SLOTS) state[k] = d.code; return { c: cards[0], sp: 'bath' }; }
   if (fitsIn('living', d)){ fstate.living = d.code; return { c: roomOf('l3'), sp: 'living' }; }
   if (fitsIn('out', d)){ fstate.out = d.code; return { c: roomOf(roomsFor(d, 'out')[0]), sp: 'out' }; }
-  if (isSlab(d)){ const f = floorFor(d); if (!f) return null; kstate.slab = d.code; kstate.floor = f.code; return { c: roomOf('k3'), sp: 'kitchen' }; }
+  if (isSlab(d)){ const f = floorFor(d); if (!f) return null; kstate.slab = d.code; kstate.floor = f.code; return { c: roomOf('k4'), sp: 'kitchen' }; }
   return null;
 }
 async function start(){

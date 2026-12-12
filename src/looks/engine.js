@@ -185,7 +185,7 @@ vec3 trace(vec3 Pw, vec3 Rd, int skip, float lod){
   }
   if (Rd.y > 1e-5){ float tt = (uTopY - Pw.y)/Rd.y; if (tt > 1. && tt < best){ best = tt; drop = vec3(0.); } }
   // the part of the room behind the camera is unknown: one calm tone (the frame's own average, a little darker), no edges
-  vec3 far = srcA(vec2(.5), 20.) * uFar;
+  vec3 far0 = srcA(vec2(.5), 20.); vec3 far = (uFar < 0. ? vec3(dot(far0, vec3(.299, .587, .114))) : far0) * abs(uFar);      // v3.91 k3 (12-12): a negative far = the same tone without the room's colour cast, so a black slab reads black, not brown
   vec3 c = seen(Pw - drop, Rd, best, lod, far);
   if (s2.x < best) c = mix(c, seen(Pw, Rd, s2.x, lod, far), s2.y);
   if (s1.x < best) c = mix(c, seen(Pw, Rd, s1.x, lod, far), s1.y);

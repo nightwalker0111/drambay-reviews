@@ -937,6 +937,10 @@ async function start(){
   if (DEALER){ for (const d of designs) if (d.aka && d.aka[DEALER]) d.name = d.aka[DEALER].replace(/\b(DK|LT)$/, (m) => m[0] + m[1].toLowerCase()); }      // and under his own names (Lalit: Acacia 90 Dk / Lt)
   else if (!ONE) designs = designs.filter(d => d.site !== false);      // designs that are not on drambay.com (dealer-only, or taken off the site) are never offered here; a one-design link can still open one
   for (const d of designs) if (d.app === 'X' && d.finish !== 'mirror') d.finish = 'polished';      // v3.91 (Bhavya 12-12): every slab is glossy and reflects light; Black High Gloss stays the mirror
+  // v3.93 (Bhavya 12-12): slab faces rebuilt from his own sample photos (crisp dots, colour set against white paper); one clean face each, no photo crop
+  const SLAB_HQ = { '001': '2bd4737727a1461fba8b261191e63e1f', '004': 'e6e7d20c29ce47b2b0c1682d6d59ed32', '005': '1f6c39cc34024f5490d259b4da95b469', '006': '9bff598ba1f44e9c80be58e61be3b854',
+    '007': 'ae40c920a27646fc84a63e87f3cb16ee', '009': '12c2df60641b473993818de0e81ab2d3', '010': 'a8e65d9512d54b829f7261ab47d56477', '011': 'abfcca5ab5fb41fe97fb05f87fa4fb7c' };
+  for (const c in SLAB_HQ){ const d = designs.find(x => x.code === 'DRB-8024-' + c); if (!d) continue; const n = '8024-' + c + '-hq'; MH[n] = SLAB_HQ[c]; d.faces = [n]; delete SLAB_CLEAN[d.code]; }
   addPairs(); addPatterns(); load(); drawPicks(); await buildGrid();
   if (ONE){ await startOne(); return; }
   if (DEALER){      // the display hall is this link's home: no Drambay catalogue behind it

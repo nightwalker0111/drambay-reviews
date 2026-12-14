@@ -1,11 +1,39 @@
 {
   "google": {
     "rating": "5.0",
-    "count": 43,
-    "as_of": "16 November 2026",
+    "count": 47,
+    "as_of": "14 December 2026",
     "maps_url": "https://www.google.com/maps?cid=2491617876329509522",
     "write_review_url": "https://search.google.com/local/writereview?placeid=ChIJjdX6s3qBGjkRkjKi4kEBlCI",
     "reviews": [
+      {
+        "name": "Latika Kapoor",
+        "rating": 5,
+        "text": "Good variety and helpful staff.\nBest tile showroom in ludhiana",
+        "date": "2026-12-04",
+        "date_label": "December 2026"
+      },
+      {
+        "name": "Simranjot Singh",
+        "rating": 5,
+        "text": "Thankyou",
+        "date": "2026-11-18",
+        "date_label": "November 2026"
+      },
+      {
+        "name": "Anjali Singh",
+        "rating": 5,
+        "text": "Nice tile variety in Ludhiana\nTop class showroom\nFull satisfy dealing in rate",
+        "date": "2026-11-18",
+        "date_label": "November 2026"
+      },
+      {
+        "name": "Sushma Sahnan",
+        "rating": 5,
+        "text": "Very beautiful and stylish tiles. Thankyou for completely transforming my house. Great hospitality and customer dealing. Best tiles in ludhiana. Such a beautiful showroom at pakhowal road. Great variety",
+        "date": "2026-11-17",
+        "date_label": "November 2026"
+      },
       {
         "name": "Rajveer Singh",
         "rating": 5,

@@ -53,6 +53,13 @@ body.bare .top * , body.bare .bottom * { pointer-events: none; }
 .slots .chip.ico { padding: 0; width: 36px; justify-content: center; margin-left: auto; }
 .slots .chip.ico svg { width: 16px; height: 16px; }
 .ask { flex: 0 0 auto; margin-left: auto; display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--red); color: #fff; font: 600 13.5px var(--text); }
+.watch { flex: 0 0 auto; margin-left: 8px; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border-radius: 999px; border: 0; background: #F5F2EC; color: #343A3B; font: 600 14px 'Hanken Grotesk', sans-serif; }
+.watch[hidden] { display: none; }
+.watch svg { width: 14px; height: 14px; }
+.film { position: fixed; inset: 0; z-index: 50; background: #000; display: none; align-items: center; justify-content: center; }
+.film.on { display: flex; }
+.film video { max-width: 100%; max-height: 100%; }
+.film button { position: absolute; top: max(14px, env(safe-area-inset-top)); right: 14px; height: 38px; padding: 0 16px; border-radius: 999px; border: 0; background: rgba(245,242,236,.92); color: #343A3B; font: 600 14px 'Hanken Grotesk', sans-serif; }
 .ask svg { width: 17px; height: 17px; }
 .count { margin-left: 0; }
 .msg { position: fixed; inset: 0; display: none; place-items: center; text-align: center; padding: 32px; background: var(--night); font-size: 15px; line-height: 1.5; }
@@ -68,7 +75,7 @@ body.bare .top * , body.bare .bottom * { pointer-events: none; }
 <div id="view"></div>
 <div class="top"><button class="back" id="back" aria-label="Back to the display"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><img src="d-logo.png" alt=""><div><b id="ttl">Living room</b></div><button class="pill" id="gyro" aria-pressed="false">Move phone</button></div>
 <div class="hint" id="hint">Drag to look round · tap for a clear view</div>
-<div class="bottom"><div class="name"><div><b id="nm"></b><span id="mt"></span></div><span class="count" id="count"></span><button class="ask" id="ask" aria-label="Ask about these tiles on WhatsApp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.8a8.400 8.400 0 0 1-12.300 7.400L3.500 20.500l1.300-4.500A8.400 8.400 0 1 1 20.500 11.800z"/></svg>Ask</button></div>
+<div class="film" id="film"><video id="filmv" playsinline controls></video><button id="filmx">Back to 360</button></div><div class="bottom"><div class="name"><div><b id="nm"></b><span id="mt"></span></div><span class="count" id="count"></span><button class="watch" id="watch" hidden aria-label="Watch this design in a short film"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg>Watch</button><button class="ask" id="ask" aria-label="Ask about these tiles on WhatsApp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.8a8.400 8.400 0 0 1-12.300 7.400L3.500 20.500l1.300-4.500A8.400 8.400 0 1 1 20.500 11.800z"/></svg>Ask</button></div>
 <div class="tools slots" id="slots" style="display:none"></div>
 <div class="tools" id="tools"><label class="find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="Search" autocomplete="off" enterkeyhint="search" aria-label="Search by design name"></label></div>
 <div class="strip" id="strip"></div><div class="none" id="none">No design matches. Clear a filter</div></div>
@@ -105,6 +112,7 @@ const fits = (d, slot) => mine(d) && !d.pair && (BATH ? (d.app === 'A' || (slot 
   : d.app === 'A' && !decor(d) && (sizeOf(d) === '600 x 1200' || sizeOf(d) === '800 x 1600'));
 const SLOTS = SET ? [['floor', 'Floor'], ['wall', 'Light'], ['feature', 'Highlighter'], ['dark', 'Dark']] : BATH ? [['wall', 'Walls'], ['floor', 'Floor'], ['feature', 'Highlighter']] : [['floor', 'Floor']];
 const DEF = { floor: 'DRB-6012-053', wall: 'DRB-6012-003', feature: 'DRB-6012-012' };
+const CLIPS = { 'DRB-6012-026': 'clips/DRB-6012-026.mp4' };
 const FIN = { polished: 'Polished', mirror: 'High gloss', matt: 'Matt' };
 const finOf = (d) => d.finish === 'mirror' ? 'High gloss' : d.finish === 'polished' ? 'Glossy' : 'Matt';
 if (BATH){ document.title = '360 bathroom · Drambay'; $('ttl').textContent = 'Bathroom'; }
@@ -125,9 +133,12 @@ function url(){
   history.replaceState(null, '', '?' + p);
 }
 function label(){ if (SET){ $('nm').textContent = SET.name; $('mt').textContent = SET.concept ? `${LAY[1]} · concept bathroom · 600 x 1200 mm` : `Glossy · wall and floor set · ${SET.size[0]} x ${SET.size[1]} mm`; [...$('strip').children].forEach(b => b.setAttribute('aria-current', b.dataset.c === SET.code)); return; }
-  const d = state[slot]; $('nm').textContent = d.name; $('mt').textContent = `${d.finishEn || FIN[d.finish] || ''} · ${d.size[0]} x ${d.size[1]} mm`;
+  const d = state[slot]; const clip = CLIPS[d.code]; $('watch').hidden = !clip; $('watch').dataset.v = clip || ''; $('nm').textContent = d.name; $('mt').textContent = `${d.finishEn || FIN[d.finish] || ''} · ${d.size[0]} x ${d.size[1]} mm`;
   [...$('strip').children].forEach(b => b.setAttribute('aria-current', b.dataset.c === d.code)); }
 let note = 0;
+// a short film of the design, where one exists (Bhavya 18-12: the PDF's QR opens the 360, the film is one tap away inside it)
+$('watch').onclick = () => { const v = $('filmv'); v.src = $('watch').dataset.v; $('film').classList.add('on'); v.currentTime = 0; v.play().catch(() => {}); };
+$('filmx').onclick = () => { const v = $('filmv'); v.pause(); $('film').classList.remove('on'); };
 function say(t){ const el = $('hint'); el.textContent = t; el.style.opacity = 1; clearTimeout(note); note = setTimeout(() => { el.style.opacity = 0; }, 3200); }
 function swatches(){ [...$('slots').querySelectorAll('.chip[data-s]')].forEach(b => { const d = state[b.dataset.s]; if (d) b.firstChild.style.backgroundImage = `url("${face(d.faces[0], 160)}")`; }); }
 async function pick(d, k = slot){

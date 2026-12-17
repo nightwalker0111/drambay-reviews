@@ -117,7 +117,7 @@ uniform sampler2DArray uT0, uT1, uT2, uT3;         // floor, walls, highlighter 
 uniform vec3 uSetR;                                // a wall-tile set: on, how many dark rows stand on the floor, which row is the highlighter
 uniform vec4 uLay;                                 // a concept look (base + decor pair): mode 1 band (one decor row on every wall), 2 strip (one decor column on one wall), 3 one whole wall in decor; y = row or column, z = wall
 uniform vec2 uTsz[4]; uniform int uTn[4], uTlay[4]; uniform float uTj[4], uWg[4]; uniform vec3 uTg[4]; uniform vec4 uTfin[4]; uniform vec2 uTlh[4];
-uniform vec2 uOffF; uniform vec4 uOffW; uniform int uSwF, uFeat, uHas; uniform vec4 uShw; uniform float uTime;
+uniform vec2 uOffF; uniform vec4 uOffW; uniform int uSwF, uFeat, uHas; uniform vec4 uShw; uniform float uTime; uniform vec4 uWin; uniform float uWinX; uniform vec4 uStm;
 const float PI = 3.14159265;
 vec3 dirAt(vec2 px){
   vec3 c = vec3((px.x - uRes.x*.5)/uFoc, -(px.y - uRes.y*.5)/uFoc, 1.);
@@ -128,6 +128,8 @@ vec3 dirAt(vec2 px){
 }
 vec2 eq(vec3 d){ return vec2(.5 - atan(d.y, d.x)/(2.*PI), .5 - asin(clamp(d.z, -1., 1.))/PI); }
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f); return mix(mix(h21(i), h21(i + vec2(1., 0.)), f.x), mix(h21(i + vec2(0., 1.)), h21(i + vec2(1., 1.)), f.x), f.y); }
+float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 4; i++){ s += a*vn(p); p = p*2.03 + 7.1; a *= .5; } return s; }
 vec3 tone(vec3 x){ x *= exp2(uEV); x = x*(1. + x/(uWP*uWP))/(1. + x); return pow(clamp(x, 0., 1.), vec3(1./2.2)); }
 vec3 dec(vec3 e){ return e*e*uS; }
 vec3 untone(vec3 y){ y = pow(y, vec3(2.2)); float w = uWP*uWP; vec3 b = 1. - y; return (-b + sqrt(b*b + 4.*y/w))*w*.5/exp2(uEV); }
@@ -261,7 +263,27 @@ void main(){
     }
     float sp = 0.;   // a soft splash haze where the water lands
     if (d.z < -.01){ float t = uCam.z/-d.z; vec2 P = uCam.xy + d.xy*t; float rr = length(P - uShw.xy)/uShw.w; sp = smoothstep(1.9, .2, rr)*(.5 + .5*h21(floor(P/9.) + floor(uTime*14.))); }
-    col = clamp(col + vec3(.86, .92, 1.)*(min(acc, 1.4)*.19 + sp*.06), 0., 1.);
+    col = clamp(col + vec3(.86, .92, 1.)*(min(acc, 1.4)*.12 + sp*.05), 0., 1.);
+  }
+  if (uStm.y > uStm.x){   // warm steam drifting up inside the shower: faint, slow, thickest under the ceiling
+    vec3 lo = vec3(uStm.x, uStm.z, 900.), hi = vec3(uStm.y, uStm.w, uRH - 150.);
+    vec3 dd = d + vec3(equal(d, vec3(0.)))*1e-6; vec3 t0 = (lo - uCam)/dd, t1 = (hi - uCam)/dd;
+    float tn = max(max(min(t0.x, t1.x), min(t0.y, t1.y)), min(t0.z, t1.z)), tf = min(min(max(t0.x, t1.x), max(t0.y, t1.y)), max(t0.z, t1.z));
+    if (tf > max(tn, 0.)){ float dn = 0.; tn = max(tn, 0.);
+      for (int i = 0; i < 6; i++){ vec3 P = uCam + d*mix(tn, tf, (float(i) + .5)/6.);
+        float hgt = smoothstep(1300., uRH - 250., P.z);
+        dn += hgt*smoothstep(.45, .8, fbm(vec2(P.x + P.y*.6, P.z - uTime*70.)/520. + vec2(uTime*.02, 0.))); }
+      col = mix(col, vec3(.96, .95, .93), clamp(dn/6.*(tf - tn)/900., 0., 1.)*.16); }
+  }
+  if (uWinX > 0. && d.x > .01){   // the frosted window: soft shadows of leaves outside, moving in a light breeze
+    float t = (uWinX - uCam.x)/d.x; vec3 P = uCam + d*t;
+    if (P.y > uWin.x && P.y < uWin.y && P.z > uWin.z && P.z < uWin.w){
+      vec2 q = vec2(P.y, P.z)/1000.; float up = (P.z - uWin.z)/(uWin.w - uWin.z);
+      float sw = sin(uTime*.6)*.03 + sin(uTime*1.37 + 1.7)*.012 + sin(uTime*2.9)*.004;
+      float n = fbm((q + vec2(sw*(.5 + up), sw*.3))*9.);
+      float edge = smoothstep(0., .08, (P.y - uWin.x)/1000.)*smoothstep(0., .08, (uWin.y - P.y)/1000.);
+      col *= 1. - smoothstep(.55, .75, n)*.12*edge;
+    }
   }
   o = vec4(col, 1.);
 }`;
@@ -359,7 +381,7 @@ export class Pano {
     const now = performance.now(), dt = Math.min(50, now - (this._t || now)); this._t = now;
     if (this.auto && this.room && (this.set || this.sets.wall) && now - this.t0 > 900){ this.yaw += dt*.00009; this.dirty = true; }   // a slow look round until the first touch
     if (Math.abs(this.vy) + Math.abs(this.vp) > 1e-5){ this.yaw += this.vy*dt; this.pitch += this.vp*dt; const k = Math.pow(.94, dt/16); this.vy *= k; this.vp *= k; this._clamp(); this.dirty = true; }
-    if (this.room && this.room.j.shower && this.shower !== false && this.sets.wall) this.dirty = true;   // running water
+    if (this.room && (this.room.j.shower || this.room.j.window) && this.shower !== false && this.sets.wall) this.dirty = true;   // running water
     if (!this.dirty || !this.room || this.lost) return; this.dirty = false;
     for (const k in this.sets){ const S = this.sets[k]; if (S && !this.gl.isTexture(S.tex) && this._urlOf && !this._heal){ this._heal = true; this.eng.sets.delete(S.design.code); this.setDesign(S.design, this._urlOf, k).finally(() => { this._heal = false; }); return; } }   // a tile picture went missing: fetch it again before drawing
     this.draw();
@@ -377,7 +399,7 @@ export class Pano {
     gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uYaw, this.yaw); gl.uniform1f(u.uPitch, this.pitch); gl.uniform1f(u.uFoc, foc);
     gl.uniform3f(u.uCam, j.cam[0], j.cam[1], j.cam[2]); gl.uniform4f(u.uRoom, j.room[0], j.room[1], j.room[2], j.room[3]); gl.uniform1f(u.uRH, j.height);
     const mi = j.mirror || [0, 0, 0, 0]; gl.uniform4f(u.uMir, mi[0], mi[1], mi[2], mi[3]);
-    const sh = (this.shower !== false && j.shower) || [0, 0, 0, 0]; gl.uniform4f(u.uShw, sh[0], sh[1], sh[2], sh[3]); gl.uniform1f(u.uTime, this.still_ ? 1.7 : (performance.now() - this.t0)/1000);
+    const sh = (this.shower !== false && j.shower) || [0, 0, 0, 0]; gl.uniform4f(u.uShw, sh[0], sh[1], sh[2], sh[3]); const wn = j.window || [0, 0, 0, 0, 0], st = (this.shower !== false && j.steam) || [0, 0, 0, 0]; gl.uniform4f(u.uWin, wn[1], wn[2], wn[3], wn[4]); gl.uniform1f(u.uWinX, wn[0]); gl.uniform4f(u.uStm, st[0], st[1], st[2], st[3]); gl.uniform1f(u.uTime, this.still_ ? 1.7 : (performance.now() - this.t0)/1000);
     gl.uniform1f(u.uEV, j.ev); gl.uniform1f(u.uWP, j.wp || 8); gl.uniform1f(u.uS, j.S); gl.uniform1f(u.uGlare, j.glare || 0);
     gl.uniform2f(u.uEvenA, j.even || 1, j.evenW || j.even || 1); gl.uniform2f(u.uLmedA, j.lmed || .3, j.lmedW || j.lmed || .3);
     gl.uniform2f(u.uReflSz, r.rsz[0], r.rsz[1]); gl.uniform2f(u.uWreflSz, r.wsz[0], r.wsz[1]);

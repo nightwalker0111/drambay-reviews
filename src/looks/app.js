@@ -7,6 +7,7 @@ const ROOMS = ['r7', 'r3', 'r6'];
 /* the display hall's four spaces. Bathrooms choose floor, walls and feature wall; the kitchen chooses the island's slab and the floor; the other two are floors only */
 const SPACES = {
   bath:   { name: 'Bathrooms', rooms: ROOMS },
+  concepts: { name: 'Concept bathrooms', rooms: [], concepts: true },      // v3.97 (Bhavya 18-12): the concept looks (a base tile and its decor, laid our way) get a display of their own
   kitchen: { name: 'Kitchen', rooms: ['k5'], kit: true, first: 'DRB-8024-001', back: 'DRB-6060-029' },      // v3.91 (Bhavya 12-12): one hero kitchen, floor + slab + backsplash
   living: { name: 'Living room', rooms: ['l3'], floorOnly: true, first: 'DRB-6012-003' },
   out:    { name: 'Terrace and parking', rooms: ['t1', 'p1', 'b1', 'p2'], floorOnly: true, first: 'DRB-5050-001+DRB-5050-002' },
@@ -17,6 +18,22 @@ const SPACES = {
 // each set is shown in its two approved bathroom pictures as they are (no tile chooser), under one name, "Design <number>".
 // The list is sets.json (packed into assets.js on drambay.com); a set shows only on the links of the dealers it names.
 let SETS = [], cset = null;
+// v3.97 (Bhavya 18-12): CONCEPT BATHROOMS (concepts.json, approved 12-12): each look = a base tile (floor and walls) and its decor, in one of three
+// layouts that sell: a decor band round the room, an upright decor strip behind the shower, the whole wall behind the vanity. The same numbers as pano.html.
+// A bay opens the 360 bathroom with that look and layout (pano.html?concept=...&layout=...); its cover is the 360 room seen the way it opens.
+let CONS = [];
+const CLAYS = [['band', 'Band', [1, 2, 0], 0], ['strip', 'Strip', [2, 750, 2], 1], ['wall', 'Vanity wall', [3, 0, 0], 0]];      // [name, label, pano layout, cover view (VIEWS.bath)]
+const conOf = (no) => CONS.find(c => c.no === no) || null;
+const CSLOT = { floor: 'floor', light: 'wall', hl: 'feature' };
+const conPiece = (c, p) => ({ code: p.code + '-' + p.k, name: `${c.name} ${p.label}`, size: p.k === 'floor' ? c.floor : c.size, finish: c.finish, faces: [p.face], look: 'marble', lay: 'fixed' });
+const conBay = (c, li) => { const L = CLAYS[li], base = c.pieces.find(p => p.k === 'light') || c.pieces[0], dec = c.pieces.find(p => p.k === 'hl') || base;
+  return { design: { code: c.code, name: c.name, finish: c.finish, size: c.size, faces: [base.face, base.face, dec.face], set: true }, name: c.name,
+    meta: `${L[1]} layout  ·  concept bathroom`, joint: jointOf(TONE[base.code]), combo: { concept: c.no, lay: li }, sp: 'concepts', focusY: .6 }; };
+function conRows(mixed){
+  let pool = CONS.slice(); if (mixed) pool = pool.map(v => [Math.random(), v]).sort((p, q) => p[0] - q[0]).map(v => v[1]);
+  if (!pool.length) return [];
+  return Array.from({ length: 12 }, (_, i) => conBay(pool[i % pool.length], (i + (mixed ? 1 : 0)) % CLAYS.length));
+}
 const setOf = (c) => SETS.find(s => s.code.toUpperCase() === String(c || '').toUpperCase()) || null;
 const PH = {};      // a set's picture as a room of its own: the approved picture, drawn as it is
 function photoRoom(s, i){
@@ -139,7 +156,7 @@ function save(){ if (oneList) return; store.set('drb-looks' + KEY, JSON.stringif
 const firstFit = (k, def) => byCode(def) && fits(byCode(def), k) ? def : (designs.find(d => fits(d, k)) || {}).code;
 const firstIn = (sp, def) => byCode(def) && fitsIn(sp, byCode(def)) ? def : (designs.find(d => fitsIn(sp, d)) || {}).code;
 // a space is offered only when there is a tile to lay in it
-const spaceOK = (k) => SPACES[k].sets ? SETS.length > 0 : SPACES[k].kit ? !!(kstate.slab && kstate.floor) : SPACES[k].floorOnly ? !!fstate[k] : !!(state.floor && state.wall);
+const spaceOK = (k) => SPACES[k].concepts ? CONS.length > 0 : SPACES[k].sets ? SETS.length > 0 : SPACES[k].kit ? !!(kstate.slab && kstate.floor) : SPACES[k].floorOnly ? !!fstate[k] : !!(state.floor && state.wall);
 function load(){
   let s = {}, f = {}; try { s = JSON.parse(store.get('drb-looks' + KEY) || '{}'); f = JSON.parse(store.get('drb-floors' + KEY) || '{}'); } catch (e) {}
   for (const [k] of SLOTS){ const c = Q.get(k) || s[k]; state[k] = byCode(c) && fits(byCode(c), k) ? c : firstFit(k, DEFAULTS[k]); }
@@ -352,7 +369,7 @@ function open360(url){
   if (f) f.remove();
   f = document.createElement('iframe'); f.id = 'p360'; f.title = '360 room'; f.allow = 'accelerometer; gyroscope; magnetometer';
   f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:40;opacity:0;pointer-events:none;transition:opacity .4s ease;background:transparent';
-  const sp = /space=bath|[?&]set=/.test(url) ? 'bath' : 'living', v = v360 >= 0 ? VIEWS[sp][v360 % VIEWS[sp].length] : null; v360 = -1;   // open looking the way the bay's cover looks
+  const sp = /space=bath|[?&](set|concept)=/.test(url) ? 'bath' : 'living', v = v360 >= 0 ? VIEWS[sp][v360 % VIEWS[sp].length] : null; v360 = -1;   // open looking the way the bay's cover looks
   f.dataset.u = url; f.dataset.t = performance.now(); f.src = url + '&embed=1' + (v ? `&yaw=${v[0]}&pitch=${v[1]}` : '');
   clearTimeout(open360.t); open360.t = setTimeout(() => { if ($('p360') === f && f.style.opacity !== '1') fail360(); }, 25000);
   if (!(history.state && history.state.p360)) history.pushState({ p360: 1 }, '');   /* the phone's own back button closes the room, it does not leave the display */ document.body.appendChild(f); document.body.classList.add('opening360'); toast('Opening the 360 room');
@@ -366,10 +383,10 @@ window.addEventListener('message', (e) => {
 function close360(){ const f = $('p360'); if (!f) return; clearTimeout(open360.t); f.id = ''; f.style.opacity = 0; f.style.pointerEvents = 'none'; document.body.classList.remove('opening360'); setTimeout(() => f.remove(), 420); if (hallOn && hall) hall.resume(); }   // the hall glides back out of the bay, as it does after any room
 function fail360(){ const was = !!$('p360'); if (history.state && history.state.p360) history.back(); else close360(); if (was) toast('The 360 room did not open. Check your connection and try again.'); }
 // a bay's cover picture for a 360 room: one still view of that room with the bay's tiles (three views take turns, so the row does not repeat)
-async function still360(sp, S, w, h, n, put){
+async function still360(sp, S, w, h, n, put, lay = null){
   if (!pstill) pstill = new Pano(null, { engine: eng, lite: true });   // bay covers are small: the lighter room picture, so the display and the 360 room do not both hold the big one (a phone then reloaded the room: Bhavya 10-12)
   const room = await (prooms[sp] || (prooms[sp] = pstill.loadRoom(`rooms/${P360[sp]}/`, asset, DATA)));
-  const v = VIEWS[sp][n % VIEWS[sp].length], cv = pstill.still(room, S, Math.round(w), Math.round(h), v[0], v[1]); put(cv, cv.width, cv.height);
+  const v = VIEWS[sp][n % VIEWS[sp].length]; pstill.layout = lay; let cv; try { cv = pstill.still(room, S, Math.round(w), Math.round(h), v[0], v[1]); } finally { pstill.layout = null; } put(cv, cv.width, cv.height);
 }
 async function openViewer(c, soft, sp = 'bath'){
   // v31 (test link, Bhavya 08-12: "the living room is fine"): the living room opens as the true 360 room, with this visitor's tile on the floor
@@ -511,6 +528,7 @@ const kitBay = ([sl, f, base], i) => { const d = byCode(sl), bk = [kstate.back, 
 // the twelve bays of a space (a design that cannot be shown is replaced by the next one that can, so the ring always has twelve)
 function hallRows(sp){
   if (SPACES[sp].sets) return setRows();
+  if (SPACES[sp].concepts) return conRows();
   if (DEALER) return autoRows(sp);
   if (sp === 'bath') return BAYS.filter(r => r.slice(0, 3).every(c => byCode(c) && MH_ok(byCode(c)))).map(bayOf);
   const kt = !!SPACES[sp].kit, ok = (kt ? KBAYS.filter(r => byCode(r[0]) && isSlab(byCode(r[0])) && byCode(r[1]) && fitsIn(sp, byCode(r[1]), 'floor')) : FLOORS[sp].filter(r => byCode(r[0]) && fitsIn(sp, byCode(r[0])))), rows = [];
@@ -546,6 +564,7 @@ const hcount = (i) => { const n = oneList ? oneList.length : bays.length; $('hco
 /* surprise me, in the hall: twelve other designs take the bays. Light and dark alternate; a dark design gets a calm light floor */
 function hallSurprise(){
   if (!hall || hall.anim) return;
+  if (SPACES[hspace].concepts){ bays = conRows(true); hall.spin(); setTimeout(() => { hall.setBays(bays); hcount(hall.active); }, STILL ? 0 : 330); $('hshuffle').classList.toggle('spin'); return; }
   if (SPACES[hspace].sets){ bays = setRows(true); hall.spin(); setTimeout(() => { hall.setBays(bays); hcount(hall.active); }, STILL ? 0 : 330); $('hshuffle').classList.toggle('spin'); return; }
   if (DEALER){ bays = autoRows(hspace, true); hall.spin(); setTimeout(() => { hall.setBays(bays); hcount(hall.active); }, STILL ? 0 : 330); $('hshuffle').classList.toggle('spin'); return; }
   const T = (d) => TONE[d.code], ch = (t) => Math.hypot(t[1], t[2]), mix = (a) => a.map(v => [Math.random(), v]).sort((p, q) => p[0] - q[0]).map(v => v[1]);
@@ -589,9 +608,15 @@ function hallSurprise(){
 function buildHall(){
   if (!oneList){ if (SPACES[Q.get('space')]) hspace = Q.get('space'); if (!spaceOK(hspace)) hspace = Object.keys(SPACES).find(spaceOK) || hspace; bays = hallRows(hspace); drawSpaces(); }
   hall = new Hall($('hallcv'), {
-    bays, still: STILL, faceUrl: (n) => face(n, 640), slabCrop: (code) => SLAB_CLEAN[code], logo: asset('logo-white.svg'), onZoom: (i) => { const b = bays[i], d = b && b.design; if (b && b.sp === 'sets') openZoom(setPieces(setOf(b.combo.set))); else if (d) openZoom([{ d, label: 'Tile' }]); },
+    bays, still: STILL, faceUrl: (n) => face(n, 640), slabCrop: (code) => SLAB_CLEAN[code], logo: asset('logo-white.svg'), onZoom: (i) => { const b = bays[i], d = b && b.design; if (b && b.sp === 'concepts'){ const c = conOf(b.combo.concept); if (c) openZoom(c.pieces.filter(p => p.k !== 'light').map(p => ({ d: conPiece(c, p), label: p.k === 'floor' ? p.label.replace(/^Floor/, 'Floor and walls') : p.label }))); } else if (b && b.sp === 'sets') openZoom(setPieces(setOf(b.combo.set))); else if (d) openZoom([{ d, label: 'Tile' }]); },
     paint: async (b, put, w) => {
       if (b.sp === 'sets'){ const r = await photoRoom(setOf(b.combo.set), b.combo.photo).room; put(r.img, r.img.naturalWidth, r.img.naturalHeight); return; }      // a set: its approved picture, as it is
+      if (b.sp === 'concepts'){      // a concept look: the 360 bathroom laid that look's way, seen the way it opens
+        const c = conOf(b.combo.concept), L = CLAYS[b.combo.lay], S = {}; if (!c) return;
+        for (const p of c.pieces) S[CSLOT[p.k]] = await eng.loadSet(conPiece(c, p), full);
+        const hh = w * WIN[3] / WIN[2], k = Math.min(2, 1400 / Math.max(w, hh)), kk = Math.max(1, k);
+        await still360('bath', S, w * kk, hh * kk, L[3], put, L[2]); return;
+      }
       const room = await roomOf(b.base).room; let S;
       for (;;){ S = {}; for (const k of ['floor', 'wall', 'feature']) S[k] = b.combo[k] ? await eng.loadSet(byCode(b.combo[k]), full) : S.floor; if (!open) break; await wait(200); }
       const sp3 = b.sp ? null : b.combo.wall ? 'bath' : hspace === 'living' ? 'living' : null;   // these two spaces open as 360 rooms, so their bays show the 360 room too
@@ -604,6 +629,7 @@ function buildHall(){
     onEnter: (i) => {
       const b = bays[i]; v360 = i;
       if (oneList){ openViewer(oneList[i % oneList.length], true, b.sp); return; }
+      if (b.sp === 'concepts'){ v360 = CLAYS[b.combo.lay][3]; open360(`pano.html?concept=${encodeURIComponent(b.combo.concept)}&layout=${CLAYS[b.combo.lay][0]}&back=1`); return; }      // a concept look: straight into its 360 bathroom
       if (b.sp === 'sets'){ cset = setOf(b.combo.set); openViewer(photoRoom(cset, b.combo.photo), true, 'sets'); return; }      // one-design link: every bay is this tile in one of its rooms
       if (b.sp === 'kitchen'){ kstate.slab = b.combo.wall; kstate.floor = b.combo.floor; if (b.combo.feature !== b.combo.wall) kstate.back = b.combo.feature; save(); openViewer(roomOf(b.base), true, 'kitchen'); return; }
       if (b.combo.wall){ Object.assign(state, b.combo); save(); openViewer(cards.find(c => c.id === b.base), true); }
@@ -614,7 +640,7 @@ function buildHall(){
 }
 /* the hall's spaces: Bathrooms, Living room, Terrace and parking. The name at the top left opens the list */
 function drawSpaces(){
-  $('hsname').textContent = SPACES[hspace].name; $('hstep').textContent = hspace === 'bath' || SPACES[hspace].sets ? 'Step into this bathroom' : SPACES[hspace].kit ? 'Step into this kitchen' : 'Step into this room';
+  $('hsname').textContent = SPACES[hspace].name; $('hstep').textContent = hspace === 'bath' || SPACES[hspace].sets || SPACES[hspace].concepts ? 'Step into this bathroom' : SPACES[hspace].kit ? 'Step into this kitchen' : 'Step into this room';
   const m = $('hmenu'); m.innerHTML = '';
   for (const k in SPACES){ if (!spaceOK(k)) continue; const b = document.createElement('button'); b.type = 'button'; b.textContent = SPACES[k].name; b.setAttribute('role', 'menuitem'); if (k === hspace) b.setAttribute('aria-current', 'true'); b.onclick = () => { spaceMenu(false); setSpace(k); }; m.appendChild(b); }
 }
@@ -929,7 +955,8 @@ function pickRoom(code){
   return null;
 }
 async function start(){
-  [designs, MH, TONE, SETS] = await Promise.all([getJSON('designs.json'), getJSON('mh.json'), getJSON('tones.json').catch(() => ({})), getJSON('sets.json').catch(() => [])]);
+  [designs, MH, TONE, SETS, CONS] = await Promise.all([getJSON('designs.json'), getJSON('mh.json'), getJSON('tones.json').catch(() => ({})), getJSON('sets.json').catch(() => []), getJSON('concepts.json').catch(() => [])]);
+  CONS = (CONS || []).filter(c => !DEALER && !ONE && c.pieces.every(p => LOCAL || MH[p.face]));      // concept bathrooms: our own display only, never on a stockist's or one-design link
   SETS = (SETS || []).filter(s => DEALER && !ONE && (s.dealers || []).includes(DEALER) && s.pieces.every(p => LOCAL || MH[p.face]) && s.photos.every(p => LOCAL || MH[p.n]));      // a set shows only on its dealers' links
   try { eng = new Engine(); } catch (e) { $('grid').innerHTML = '<p class="note">This device cannot draw the live rooms. Please open it in a current browser.</p>'; return; }
   designs = designs.filter(d => d.site !== false || (d.dealers || []).length);      // taken off the site and stocked by no dealer: shown nowhere, not even by a direct link

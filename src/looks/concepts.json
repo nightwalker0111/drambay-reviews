@@ -121,21 +121,21 @@
   "pieces": [
    {
     "k": "floor",
-    "label": "Floor · Hitha Stone Grigio Murale",
-    "code": "DRB-6012-105",
-    "face": "concept-hitha-grigio-murale"
+    "label": "Floor · Hitha Stone Grigio Minimal",
+    "code": "DRB-6012-104",
+    "face": "concept-hitha-grigio-minimal"
    },
    {
     "k": "light",
-    "label": "Walls · Hitha Stone Grigio Murale",
-    "code": "DRB-6012-105",
-    "face": "concept-hitha-grigio-murale"
+    "label": "Walls · Hitha Stone Grigio Minimal",
+    "code": "DRB-6012-104",
+    "face": "concept-hitha-grigio-minimal"
    },
    {
     "k": "hl",
-    "label": "Decor · Hitha Stone Grigio Minimal",
-    "code": "DRB-6012-104",
-    "face": "concept-hitha-grigio-minimal"
+    "label": "Decor · Hitha Stone Grigio Murale",
+    "code": "DRB-6012-105",
+    "face": "concept-hitha-grigio-murale"
    }
   ]
  },

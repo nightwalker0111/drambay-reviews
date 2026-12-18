@@ -52,6 +52,9 @@ body.bare .top * , body.bare .bottom * { pointer-events: none; }
 .slots .chip i { width: 26px; height: 26px; border-radius: 50%; background: #555 center/cover; box-shadow: 0 0 0 1px rgba(255,255,255,.5); }
 .slots .chip.ico { padding: 0; width: 36px; justify-content: center; margin-left: auto; }
 .slots .chip.ico svg { width: 16px; height: 16px; }
+.where { padding-top: 0; gap: 6px; }
+.where .chip { height: 30px; padding: 0 11px; font-size: 12.5px; }
+.where span { flex: 0 0 auto; font-size: 12px; opacity: .75; margin-right: 2px; }
 .ask { flex: 0 0 auto; margin-left: auto; display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--red); color: #fff; font: 600 13.5px var(--text); }
 .watch { flex: 0 0 auto; margin-left: 8px; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border-radius: 999px; border: 0; background: #F5F2EC; color: #343A3B; font: 600 14px 'Hanken Grotesk', sans-serif; }
 .watch[hidden] { display: none; }
@@ -77,6 +80,7 @@ body.bare .top * , body.bare .bottom * { pointer-events: none; }
 <div class="hint" id="hint">Drag to look round · tap for a clear view</div>
 <div class="film" id="film"><video id="filmv" playsinline controls></video><button id="filmx">Back to 360</button></div><div class="bottom"><div class="name"><div><b id="nm"></b><span id="mt"></span></div><span class="count" id="count"></span><button class="watch" id="watch" hidden aria-label="Watch this design in a short film"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg>Watch</button><button class="ask" id="ask" aria-label="Ask about these tiles on WhatsApp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.8a8.400 8.400 0 0 1-12.300 7.400L3.500 20.500l1.300-4.500A8.400 8.400 0 1 1 20.500 11.800z"/></svg>Ask</button></div>
 <div class="tools slots" id="slots" style="display:none"></div>
+<div class="tools where" id="where" style="display:none"><span>Place</span></div>
 <div class="tools" id="tools"><label class="find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="Search" autocomplete="off" enterkeyhint="search" aria-label="Search by design name"></label></div>
 <div class="strip" id="strip"></div><div class="none" id="none">No design matches. Clear a filter</div></div>
 <div class="msg" id="msg"><div><span id="msgt"></span><br><button id="msgb">Try again</button></div></div>
@@ -125,10 +129,16 @@ pano.onLost = () => { try { sessionStorage.setItem('p360lite', '1'); } catch (e)
 pano.onTap = () => document.body.classList.toggle('bare');
 const state = {}; let slot = SLOTS[0][0], list = [];
 const F = { size: '', fin: '', q: '' };
+// where the highlighter goes in the normal bathroom (Bhavya 18-12, as in the concept bathrooms): the shower wall, the vanity wall, a band round the room at eye height, or one upright strip behind the shower
+const HL = [['shower', 'Shower wall', null], ['vanity', 'Vanity wall', [3, 0, 0]], ['band', 'Band', 'band'], ['strip', 'Strip', [2, 750, 2]]];
+let HLP = HL.find(h => h[0] === Q.get('hl')) || HL[0];
+const hlLay = () => HLP[2] === 'band' ? [1, Math.max(1, Math.round(1200/Math.min(...((state.wall && state.wall.size) || [600, 1200])))), 0] : HLP[2];
+function where(){ const r = $('where'); if (!BATH || SET){ r.style.display = 'none'; return; } r.style.display = slot === 'feature' ? 'flex' : 'none';
+  [...r.querySelectorAll('.chip')].forEach(b => b.setAttribute('aria-pressed', b.dataset.h === HLP[0])); const l = hlLay(); if (pano) { pano.layout = l; pano.dirty = true; } }
 function url(){
   if (SET){ const p = new URLSearchParams(location.search); if (SET.concept){ p.set('concept', SET.no); p.set('layout', LAY[0]); } else p.set('set', SET.no); history.replaceState(null, '', '?' + p); return; }
   const p = new URLSearchParams(); if (BATH) p.set('space', 'bath');
-  if (BATH){ for (const [k] of SLOTS) p.set(k, state[k].code); } else p.set('pick', state.floor.code);
+  if (BATH){ for (const [k] of SLOTS) p.set(k, state[k].code); if (HLP[0] !== 'shower') p.set('hl', HLP[0]); } else p.set('pick', state.floor.code);
   if (DEALER) p.set('dealer', DEALER); if (ONE) p.set('tile', ONE); if (Q.get('back')) p.set('back', '1'); if (EMBED) p.set('embed', '1'); if (Q.get('room')) p.set('room', room); if (Q.get('lite')) p.set('lite', '1');
   history.replaceState(null, '', '?' + p);
 }
@@ -142,7 +152,7 @@ $('filmx').onclick = () => { const v = $('filmv'); v.pause(); $('film').classLis
 function say(t){ const el = $('hint'); el.textContent = t; el.style.opacity = 1; clearTimeout(note); note = setTimeout(() => { el.style.opacity = 0; }, 3200); }
 function swatches(){ [...$('slots').querySelectorAll('.chip[data-s]')].forEach(b => { const d = state[b.dataset.s]; if (d) b.firstChild.style.backgroundImage = `url("${face(d.faces[0], 160)}")`; }); }
 async function pick(d, k = slot){
-  const was = state[k]; state[k] = d; if (k === slot) label(); swatches(); url();
+  const was = state[k]; state[k] = d; if (k === slot) label(); swatches(); url(); if (k === 'wall') where();
   try { await pano.setDesign(d, (n) => face(n, 1536), k); }
   catch (e) { if (state[k] === d && was && was !== d){ state[k] = was; if (k === slot) label(); swatches(); url(); say('That tile did not load. Check your connection'); } else if (!was) throw e; }
 }
@@ -152,7 +162,7 @@ function build(){
   if (SET){ $('strip').replaceChildren(); SETS.forEach(s => { const b = document.createElement('button'); b.dataset.c = s.code; b.title = s.name; b.setAttribute('aria-label', s.name); b.style.backgroundImage = `url("${face(s.pieces.find(p => p.k === 'hl').face, 160)}")`; b.onclick = () => useSet(s).catch(() => say('That design did not load. Check your connection')); $('strip').appendChild(b); }); $('tools').style.display = 'none';
     if (SET.concept){ $('slots').replaceChildren(); $('slots').style.display = 'flex'; LAYS.forEach(l => { const c = document.createElement('button'); c.className = 'chip'; c.style.padding = '0 14px'; c.textContent = l[1]; c.setAttribute('aria-pressed', l === LAY); c.onclick = () => { LAY = l; pano.layout = l[2]; pano.dirty = true; build(); url(); }; $('slots').appendChild(c); }); }
     label(); return; }
-  list = designs.filter(d => fits(d, slot)); $('strip').replaceChildren(); [...$('tools').querySelectorAll('.chip,.sep')].forEach(x => x.remove()); F.size = F.fin = F.q = ''; $('q').value = '';
+  where(); list = designs.filter(d => fits(d, slot)); $('strip').replaceChildren(); [...$('tools').querySelectorAll('.chip,.sep')].forEach(x => x.remove()); F.size = F.fin = F.q = ''; $('q').value = '';
   list.forEach(d => { const b = document.createElement('button'); b.dataset.c = d.code; b.title = d.name; b.setAttribute('aria-label', d.name); b.style.backgroundImage = `url("${face(d.faces[0], 160)}")`; b.onclick = () => pick(d); $('strip').appendChild(b); });
   // filters: size, finish, and a search by name or code. Only the choices this list really has are offered.
   const sizes = [...new Set(list.map(sizeOf))].sort(), fins = ['Glossy', 'High gloss', 'Matt'].filter(f => list.some(d => finOf(d) === f));
@@ -179,6 +189,7 @@ if (SLOTS.length > 1 && !SET){ $('slots').style.display = 'flex';
   SLOTS.forEach(([k, t]) => { const b = document.createElement('button'); b.className = 'chip'; b.dataset.s = k; b.append(document.createElement('i'), t); b.onclick = () => { slot = k; build(); }; $('slots').appendChild(b); });
   // three rows of buttons hid too much of a small room: search and filters open from one button
   const f = document.createElement('button'); f.className = 'chip ico'; f.setAttribute('aria-label', 'Search and filter'); f.setAttribute('aria-pressed', 'false'); f.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
+  HL.forEach(h => { const c = document.createElement('button'); c.className = 'chip'; c.dataset.h = h[0]; c.textContent = h[1]; c.onclick = () => { HLP = h; where(); url(); }; $('where').appendChild(c); });
   f.onclick = () => { const on = $('tools').style.display === 'none'; $('tools').style.display = on ? 'flex' : 'none'; f.setAttribute('aria-pressed', on); if (on) $('q').focus(); }; $('slots').appendChild(f); $('tools').style.display = 'none'; }
 // first tiles: the ones the link names, else the hall's usual start; a one-design or stockist link falls back to what it holds
 const by = (c) => designs.find(d => d.code === c);
@@ -190,7 +201,7 @@ try { await Promise.all([pano.loadRoom(`rooms/${room}/`), SET ? useSet(SET) : Pr
 catch (e) { fail('The room did not load. Check your connection'); throw e; }
 if (!DEALER && !ONE) $('ask').onclick = () => {
   const line = (d) => `${d.name} (${d.code}, ${d.size[0]} x ${d.size[1]} mm)`;
-  const t = SET ? `Hi Drambay, I liked ${SET.name} (${SET.concept ? 'concept bathroom, ' + LAY[1].toLowerCase() + ' layout' : 'wall and floor set'}) in the 360 display.\n${SET.pieces.filter(p => p.k !== 'light').map(p => `${p.label}: ${p.code}`).join('\n')}\nPlease share details.` : `Hi Drambay, I liked this ${BATH ? 'bathroom' : 'living room floor'} in the 360 display.\n${SLOTS.map(([k, n]) => (BATH ? (n === 'Highlighter' ? 'Highlighter wall' : n) + ': ' : '') + line(state[k])).join('\n')}\nPlease share details.`;
+  const t = SET ? `Hi Drambay, I liked ${SET.name} (${SET.concept ? 'concept bathroom, ' + LAY[1].toLowerCase() + ' layout' : 'wall and floor set'}) in the 360 display.\n${SET.pieces.filter(p => p.k !== 'light').map(p => `${p.label}: ${p.code}`).join('\n')}\nPlease share details.` : `Hi Drambay, I liked this ${BATH ? 'bathroom' : 'living room floor'} in the 360 display.\n${SLOTS.map(([k, n]) => (BATH ? (n === 'Highlighter' ? 'Highlighter (' + HLP[1].toLowerCase() + ')' : n) + ': ' : '') + line(state[k])).join('\n')}\nPlease share details.`;
   window.open(`https://wa.me/919501034545?text=${encodeURIComponent(t)}`, '_blank', 'noopener');
 };
 if (DEALER || ONE) $('ask').remove();   // a stockist's or godown's link carries no enquiry button (Bhavya 08-12): the customer is theirs. The one-design scan link never had one (18-11)

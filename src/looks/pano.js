@@ -117,7 +117,7 @@ uniform sampler2DArray uT0, uT1, uT2, uT3;         // floor, walls, highlighter 
 uniform vec3 uSetR;                                // a wall-tile set: on, how many dark rows stand on the floor, which row is the highlighter
 uniform vec4 uLay;                                 // a concept look (base + decor pair): mode 1 band (one decor row on every wall), 2 strip (one decor column on one wall), 3 one whole wall in decor; y = row or column, z = wall
 uniform vec2 uTsz[4]; uniform int uTn[4], uTlay[4]; uniform float uTj[4], uWg[4]; uniform vec3 uTg[4]; uniform vec4 uTfin[4]; uniform vec2 uTlh[4];
-uniform vec2 uOffF; uniform vec4 uOffW; uniform int uSwF, uFeat, uHas; uniform vec4 uShw; uniform float uTime; uniform vec4 uWin; uniform float uWinX; uniform vec4 uStm; uniform float uPhoto; uniform vec2 uTc;
+uniform vec2 uOffF; uniform vec4 uOffW; uniform int uSwF, uFeat, uHas; uniform vec4 uShw; uniform float uTime; uniform vec4 uWin; uniform float uWinX; uniform vec4 uStm; uniform float uPhoto; uniform vec2 uTc; uniform float uWl;
 const float PI = 3.14159265;
 vec3 dirAt(vec2 px){
   vec3 c = vec3((px.x - uRes.x*.5)/uFoc, -(px.y - uRes.y*.5)/uFoc, 1.);
@@ -228,7 +228,7 @@ void main(){
         }
       } else if (uWg[s] > 0.){
         // a glossy wall: the room's own soft reflection, as the render saw it on a polished coat. It breaks a little at every joint.
-        float k1 = exp2(uTfin[s].w - .2);
+        float k1 = exp2(uTfin[s].w - .2 - uWl);   // uWl: a room may ask for crisper wall reflections
         vec2 jt = (vec2(h21(c + 11.3), h21(c*1.3 + 4.7)) - .5) * uTlh[s].x * .5;
         vec3 wr = dec(textureGrad(uWrefl, uv + jt, gx*k1 + vec2(k1/uWreflSz.x, 0.), gy*k1 + vec2(0., k1/uWreflSz.y)).rgb);
         if (uGlare > 0.){ float lm = max(wr.r, max(wr.g, wr.b)); float kn = .6*uS/8.; if (lm > kn) wr *= (kn + (lm - kn)*(1. - uGlare*.6)) / lm; }
@@ -336,7 +336,7 @@ export class Pano {
     if (grefl) room.grefl = this._tex(grefl, { mip: true, wrap: true });
     [base, mask, light, refl, wrefl, grefl].forEach(b => b && b.close && b.close());
     this.room = room;
-    if (this.firstRoom !== false){ this.yaw = (j.yaw || 0)*Math.PI/180; this.pitch = (j.pitch || -25)*Math.PI/180; this.firstRoom = false; }
+    if (this.firstRoom !== false){ if (j.hfov) this.hfov = j.hfov; this.yaw = (j.yaw || 0)*Math.PI/180; this.pitch = (j.pitch || -25)*Math.PI/180; this.firstRoom = false; }
     this.dirty = true; return room;
   }
   // The engine keeps only a few tile pictures in memory and drops the oldest. The ones on show are moved to the front of that queue first,
@@ -405,7 +405,7 @@ export class Pano {
     gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uYaw, this.yaw); gl.uniform1f(u.uPitch, this.pitch); gl.uniform1f(u.uFoc, foc);
     gl.uniform3f(u.uCam, j.cam[0], j.cam[1], j.cam[2]); gl.uniform4f(u.uRoom, j.room[0], j.room[1], j.room[2], j.room[3]); gl.uniform1f(u.uRH, j.height);
     const mi = j.mirror || [0, 0, 0, 0]; gl.uniform4f(u.uMir, mi[0], mi[1], mi[2], mi[3]);
-    const sh = (this.shower !== false && j.shower) || [0, 0, 0, 0]; gl.uniform4f(u.uShw, sh[0], sh[1], sh[2], sh[3]); const wn = j.window || [0, 0, 0, 0, 0], st = (this.shower !== false && j.steam) || [0, 0, 0, 0]; gl.uniform4f(u.uWin, wn[1], wn[2], wn[3], wn[4]); gl.uniform1f(u.uWinX, wn[0]); gl.uniform4f(u.uStm, st[0], st[1], st[2], st[3]); if (u.uPhoto) gl.uniform1f(u.uPhoto, j.photo || 0); if (u.uTc) gl.uniform2f(u.uTc, j.tcomp || 0, j.tneut || 0); gl.uniform1f(u.uTime, this.still_ ? 1.7 : (performance.now() - this.t0)/1000);
+    const sh = (this.shower !== false && j.shower) || [0, 0, 0, 0]; gl.uniform4f(u.uShw, sh[0], sh[1], sh[2], sh[3]); const wn = j.window || [0, 0, 0, 0, 0], st = (this.shower !== false && j.steam) || [0, 0, 0, 0]; gl.uniform4f(u.uWin, wn[1], wn[2], wn[3], wn[4]); gl.uniform1f(u.uWinX, wn[0]); gl.uniform4f(u.uStm, st[0], st[1], st[2], st[3]); if (u.uPhoto) gl.uniform1f(u.uPhoto, j.photo || 0); if (u.uTc) gl.uniform2f(u.uTc, j.tcomp || 0, j.tneut || 0); if (u.uWl) gl.uniform1f(u.uWl, j.wsharp || 0); gl.uniform1f(u.uTime, this.still_ ? 1.7 : (performance.now() - this.t0)/1000);
     gl.uniform1f(u.uEV, j.ev); gl.uniform1f(u.uWP, j.wp || 8); gl.uniform1f(u.uS, j.S); gl.uniform1f(u.uGlare, j.glare || 0);
     gl.uniform2f(u.uEvenA, j.even || 1, j.evenW || j.even || 1); gl.uniform2f(u.uLmedA, j.lmed || .3, j.lmedW || j.lmed || .3);
     gl.uniform2f(u.uReflSz, r.rsz[0], r.rsz[1]); gl.uniform2f(u.uWreflSz, r.wsz[0], r.wsz[1]);
@@ -430,7 +430,7 @@ export class Pano {
       gl.uniform1fv(u.uTj, S.map(x => x.joint)); gl.uniform3fv(u.uTg, S.flatMap(x => groutOf(x).map(toLin))); { const av = S.map(x => (x.avg || x.grout).map(toLin)); let A = av.slice(0, 3);
         if (set){ const rows = Math.max(1, Math.round(j.height/(S[1].short + S[1].joint))), nd = set[0], w = av[1].map((v, i) => (v*(rows - nd - 1) + av[3][i]*nd + av[2][i])/rows); A = [av[0], w, w]; }   // what the fittings mirror: the wall as a whole
         gl.uniform3fv(u.uTavg, A.flat()); }
-      const fgn = j.fgain || 1; gl.uniform4fv(u.uTfin, fp.flatMap(f => [f.f0*fgn, f.fg*fgn, f.fmax*fgn, f.lod - (fgn > 1 ? .5 : 0)]));   /* fgain: a room may ask for a stronger floor shine (bathroom, Bhavya 08-12) */ gl.uniform2fv(u.uTlh, fp.flatMap(f => [f.lip, f.hb])); gl.uniform1fv(u.uWg, S.map(x => WG[x.fin] || 0));
+      const fgn = j.fgain || 1; gl.uniform4fv(u.uTfin, fp.flatMap(f => [f.f0*fgn, f.fg*fgn, f.fmax*fgn, f.lod - (fgn > 1 ? .5 : 0)]));   /* fgain: a room may ask for a stronger floor shine (bathroom, Bhavya 08-12) */ gl.uniform2fv(u.uTlh, fp.flatMap(f => [f.lip, f.hb])); gl.uniform1fv(u.uWg, S.map(x => { const a = x.avg || [.5, .5, .5], l = Math.min(1, Math.max(0, (a[0] + a[1] + a[2])/3)); return (WG[x.fin] || 0)*(j.wgain || 1)*(1 + (j.wlite || 0)*Math.max(0, l - .5)*2); }));   /* wlite: light polished tiles hide their reflections, a room may lift them so cream still reads polished */
     }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }

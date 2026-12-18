@@ -117,7 +117,7 @@ uniform sampler2DArray uT0, uT1, uT2, uT3;         // floor, walls, highlighter 
 uniform vec3 uSetR;                                // a wall-tile set: on, how many dark rows stand on the floor, which row is the highlighter
 uniform vec4 uLay;                                 // a concept look (base + decor pair): mode 1 band (one decor row on every wall), 2 strip (one decor column on one wall), 3 one whole wall in decor; y = row or column, z = wall
 uniform vec2 uTsz[4]; uniform int uTn[4], uTlay[4]; uniform float uTj[4], uWg[4]; uniform vec3 uTg[4]; uniform vec4 uTfin[4]; uniform vec2 uTlh[4];
-uniform vec2 uOffF; uniform vec4 uOffW; uniform int uSwF, uFeat, uHas; uniform vec4 uShw; uniform float uTime; uniform vec4 uWin; uniform float uWinX; uniform vec4 uStm; uniform float uPhoto;
+uniform vec2 uOffF; uniform vec4 uOffW; uniform int uSwF, uFeat, uHas; uniform vec4 uShw; uniform float uTime; uniform vec4 uWin; uniform float uWinX; uniform vec4 uStm; uniform float uPhoto; uniform vec2 uTc;
 const float PI = 3.14159265;
 vec3 dirAt(vec2 px){
   vec3 c = vec3((px.x - uRes.x*.5)/uFoc, -(px.y - uRes.y*.5)/uFoc, 1.);
@@ -209,7 +209,8 @@ void main(){
       vec3 Lb = dec(textureLod(uLight, uv, 6.3).rgb); float lb = max(dot(Lb, vec3(.2126, .7152, .0722)), 1e-4);
       float dt = ll/lb; float room = dot((uTavg[0] + uTavg[1] + uTavg[2])/3., vec3(.2126, .7152, .0722));   // darker tiles bounce less light back into shadows, so shadows go deeper
       if (dt < 1.) dt = pow(dt, mix(1., 1. + (uShd - 1.)*clamp(1. - room/.8, 0., 1.), smoothstep(.98, .8, dt)));   // only real shadows deepen: faint ripples in the light stay as they are
-      vec3 Le = mix(L, vec3(ll), .6) / ll * lb * pow(lb/lmed, uEvenA[k] - 1.) * dt;
+      vec3 Le = mix(L, vec3(ll), uTc.y > 0. ? uTc.y : .6) / ll * lb * pow(lb/lmed, uEvenA[k] - 1.) * dt;
+      if (uTc.x > 0.){ float le = dot(Le, vec3(.2126, .7152, .0722))/lmed; if (le > 1.) Le *= (1. + (le - 1.)*uTc.x)/le; }   // hot light near the mirror and cove rolls off on the tile, so the face colour holds
       vec3 lin = a*Le;
       if (id == 0){
         if (uTfin[0].z > 0. && !mir && d.z < -.002){
@@ -404,7 +405,7 @@ export class Pano {
     gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uYaw, this.yaw); gl.uniform1f(u.uPitch, this.pitch); gl.uniform1f(u.uFoc, foc);
     gl.uniform3f(u.uCam, j.cam[0], j.cam[1], j.cam[2]); gl.uniform4f(u.uRoom, j.room[0], j.room[1], j.room[2], j.room[3]); gl.uniform1f(u.uRH, j.height);
     const mi = j.mirror || [0, 0, 0, 0]; gl.uniform4f(u.uMir, mi[0], mi[1], mi[2], mi[3]);
-    const sh = (this.shower !== false && j.shower) || [0, 0, 0, 0]; gl.uniform4f(u.uShw, sh[0], sh[1], sh[2], sh[3]); const wn = j.window || [0, 0, 0, 0, 0], st = (this.shower !== false && j.steam) || [0, 0, 0, 0]; gl.uniform4f(u.uWin, wn[1], wn[2], wn[3], wn[4]); gl.uniform1f(u.uWinX, wn[0]); gl.uniform4f(u.uStm, st[0], st[1], st[2], st[3]); if (u.uPhoto) gl.uniform1f(u.uPhoto, j.photo || 0); gl.uniform1f(u.uTime, this.still_ ? 1.7 : (performance.now() - this.t0)/1000);
+    const sh = (this.shower !== false && j.shower) || [0, 0, 0, 0]; gl.uniform4f(u.uShw, sh[0], sh[1], sh[2], sh[3]); const wn = j.window || [0, 0, 0, 0, 0], st = (this.shower !== false && j.steam) || [0, 0, 0, 0]; gl.uniform4f(u.uWin, wn[1], wn[2], wn[3], wn[4]); gl.uniform1f(u.uWinX, wn[0]); gl.uniform4f(u.uStm, st[0], st[1], st[2], st[3]); if (u.uPhoto) gl.uniform1f(u.uPhoto, j.photo || 0); if (u.uTc) gl.uniform2f(u.uTc, j.tcomp || 0, j.tneut || 0); gl.uniform1f(u.uTime, this.still_ ? 1.7 : (performance.now() - this.t0)/1000);
     gl.uniform1f(u.uEV, j.ev); gl.uniform1f(u.uWP, j.wp || 8); gl.uniform1f(u.uS, j.S); gl.uniform1f(u.uGlare, j.glare || 0);
     gl.uniform2f(u.uEvenA, j.even || 1, j.evenW || j.even || 1); gl.uniform2f(u.uLmedA, j.lmed || .3, j.lmedW || j.lmed || .3);
     gl.uniform2f(u.uReflSz, r.rsz[0], r.rsz[1]); gl.uniform2f(u.uWreflSz, r.wsz[0], r.wsz[1]);

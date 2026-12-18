@@ -117,7 +117,7 @@ uniform sampler2DArray uT0, uT1, uT2, uT3;         // floor, walls, highlighter 
 uniform vec3 uSetR;                                // a wall-tile set: on, how many dark rows stand on the floor, which row is the highlighter
 uniform vec4 uLay;                                 // a concept look (base + decor pair): mode 1 band (one decor row on every wall), 2 strip (one decor column on one wall), 3 one whole wall in decor; y = row or column, z = wall
 uniform vec2 uTsz[4]; uniform int uTn[4], uTlay[4]; uniform float uTj[4], uWg[4]; uniform vec3 uTg[4]; uniform vec4 uTfin[4]; uniform vec2 uTlh[4];
-uniform vec2 uOffF; uniform vec4 uOffW; uniform int uSwF, uFeat, uHas; uniform vec4 uShw; uniform float uTime; uniform vec4 uWin; uniform float uWinX; uniform vec4 uStm;
+uniform vec2 uOffF; uniform vec4 uOffW; uniform int uSwF, uFeat, uHas; uniform vec4 uShw; uniform float uTime; uniform vec4 uWin; uniform float uWinX; uniform vec4 uStm; uniform float uPhoto;
 const float PI = 3.14159265;
 vec3 dirAt(vec2 px){
   vec3 c = vec3((px.x - uRes.x*.5)/uFoc, -(px.y - uRes.y*.5)/uFoc, 1.);
@@ -285,6 +285,11 @@ void main(){
       col *= 1. - smoothstep(.55, .75, n)*.12*edge;
     }
   }
+  if (uPhoto > 0.){   // a photographic finish: highlights roll off instead of clipping, a gentle lens fall-off, fine sensor grain
+    col = mix(col, .82 + (col - .82)*.55, step(.82, col)*uPhoto);
+    vec2 vq = (px - uRes*.5)/max(uRes.x, uRes.y); col *= 1. - .22*uPhoto*dot(vq, vq)*2.2;
+    col += (h21(floor(px)) - .5)*.022*uPhoto;
+  }
   o = vec4(col, 1.);
 }`;
 
@@ -399,7 +404,7 @@ export class Pano {
     gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uYaw, this.yaw); gl.uniform1f(u.uPitch, this.pitch); gl.uniform1f(u.uFoc, foc);
     gl.uniform3f(u.uCam, j.cam[0], j.cam[1], j.cam[2]); gl.uniform4f(u.uRoom, j.room[0], j.room[1], j.room[2], j.room[3]); gl.uniform1f(u.uRH, j.height);
     const mi = j.mirror || [0, 0, 0, 0]; gl.uniform4f(u.uMir, mi[0], mi[1], mi[2], mi[3]);
-    const sh = (this.shower !== false && j.shower) || [0, 0, 0, 0]; gl.uniform4f(u.uShw, sh[0], sh[1], sh[2], sh[3]); const wn = j.window || [0, 0, 0, 0, 0], st = (this.shower !== false && j.steam) || [0, 0, 0, 0]; gl.uniform4f(u.uWin, wn[1], wn[2], wn[3], wn[4]); gl.uniform1f(u.uWinX, wn[0]); gl.uniform4f(u.uStm, st[0], st[1], st[2], st[3]); gl.uniform1f(u.uTime, this.still_ ? 1.7 : (performance.now() - this.t0)/1000);
+    const sh = (this.shower !== false && j.shower) || [0, 0, 0, 0]; gl.uniform4f(u.uShw, sh[0], sh[1], sh[2], sh[3]); const wn = j.window || [0, 0, 0, 0, 0], st = (this.shower !== false && j.steam) || [0, 0, 0, 0]; gl.uniform4f(u.uWin, wn[1], wn[2], wn[3], wn[4]); gl.uniform1f(u.uWinX, wn[0]); gl.uniform4f(u.uStm, st[0], st[1], st[2], st[3]); if (u.uPhoto) gl.uniform1f(u.uPhoto, j.photo || 0); gl.uniform1f(u.uTime, this.still_ ? 1.7 : (performance.now() - this.t0)/1000);
     gl.uniform1f(u.uEV, j.ev); gl.uniform1f(u.uWP, j.wp || 8); gl.uniform1f(u.uS, j.S); gl.uniform1f(u.uGlare, j.glare || 0);
     gl.uniform2f(u.uEvenA, j.even || 1, j.evenW || j.even || 1); gl.uniform2f(u.uLmedA, j.lmed || .3, j.lmedW || j.lmed || .3);
     gl.uniform2f(u.uReflSz, r.rsz[0], r.rsz[1]); gl.uniform2f(u.uWreflSz, r.wsz[0], r.wsz[1]);
